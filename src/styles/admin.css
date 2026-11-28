@@ -2832,3 +2832,7 @@ html[data-theme="dark"] .admin-panel .calibration-undip-details { border-color: 
 .admin-panel .field-calibration-panel__body > .field-calibration-table-wrap { width: 100%; min-width: 0; max-width: 100%; }
 .admin-panel .field-calibration-table--observations { min-width: 960px; }
 .admin-panel .calibration-detail > .calibration-files-heading { margin-top: 1.25rem; }
+
+/* Keep credential row controls separated and vertically aligned. */
+.admin-panel .gee-credential-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-panel .gee-credential-actions__status { margin-left: 2px; color: var(--text-muted); font-size: 11px; }

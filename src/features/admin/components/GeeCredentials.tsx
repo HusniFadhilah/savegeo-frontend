@@ -406,39 +406,40 @@ export default function GeeCredentials() {
                       {c.uploaded_at ? new Date(c.uploaded_at).toLocaleDateString(locale) : "—"}
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn-sm"
-                        disabled={busyId !== null || bulkBusy || uploading}
-                        onClick={() => void handleProbe(c.id)}
-                        aria-label={`${t("admin.gee.checkConnection")} ${c.label}`}
-                      >
-                        <i className="bi bi-plug me-1" aria-hidden="true" />
-                        {t("admin.gee.check")}
-                      </button>
-                      {!c.is_active ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn-sm success"
-                            disabled={busyId === c.id || bulkBusy}
-                            onClick={() => handleActivate(c.id)}
-                          >
-                            {t("admin.gee.activate")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-sm danger"
-                            style={{ marginLeft: 3 }}
-                            disabled={busyId === c.id || bulkBusy}
-                            onClick={() => handleDelete(c.id)}
-                          >
-                            {t("admin.delete")}
-                          </button>
-                        </>
-                      ) : (
-                        <span style={{ fontSize: 10, color: "var(--text-muted)" }}>{t("admin.enabled")}</span>
-                      )}
+                      <div className="gee-credential-actions">
+                        <button
+                          type="button"
+                          className="btn-sm"
+                          disabled={busyId !== null || bulkBusy || uploading}
+                          onClick={() => void handleProbe(c.id)}
+                          aria-label={`${t("admin.gee.checkConnection")} ${c.label}`}
+                        >
+                          <i className="bi bi-plug me-1" aria-hidden="true" />
+                          {t("admin.gee.check")}
+                        </button>
+                        {!c.is_active ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-sm success"
+                              disabled={busyId === c.id || bulkBusy}
+                              onClick={() => handleActivate(c.id)}
+                            >
+                              {t("admin.gee.activate")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-sm danger"
+                              disabled={busyId === c.id || bulkBusy}
+                              onClick={() => handleDelete(c.id)}
+                            >
+                              {t("admin.delete")}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="gee-credential-actions__status">{t("admin.enabled")}</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
