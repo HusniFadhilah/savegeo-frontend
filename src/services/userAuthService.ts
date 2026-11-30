@@ -70,8 +70,8 @@ export const userAuthService = {
   async register(username: string, email: string, password: string, fullName?: string): Promise<UserLoginResponse> {
     return apiClient.post<UserLoginResponse>("/auth/register", { username, email, password, full_name: fullName?.trim() || null });
   },
-  me(): Promise<AppUser> {
-    return apiClient.get<AppUser>("/auth/me", { auth: "user" });
+  me(options?: { probe?: boolean }): Promise<AppUser> {
+    return apiClient.get<AppUser>("/auth/me", { auth: "user", quiet401: options?.probe });
   },
   updateProfile(fullName: string): Promise<{ message: string; user: AppUser }> {
     return apiClient.put("/auth/profile", { full_name: fullName.trim() || null }, { auth: "user" });

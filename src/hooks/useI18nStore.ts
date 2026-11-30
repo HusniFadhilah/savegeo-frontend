@@ -30,6 +30,11 @@ export function translate(key: string, language: Language, params?: Record<strin
   return params ? interpolate(value, params) : value;
 }
 
+/** True when the key has a real entry; `translate` otherwise returns a humanised key fragment. */
+export function hasTranslation(key: string, language: Language): boolean {
+  return Boolean(translations[language][key]);
+}
+
 export function localeFor(language: Language): "id-ID" | "en-US" {
   return language === "id" ? "id-ID" : "en-US";
 }

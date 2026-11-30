@@ -5,6 +5,7 @@ import {
   userAuthService,
   type AppUser,
 } from "@/services/userAuthService";
+import { adminSessionChecked, useAuthStore } from "@/hooks/useAuthStore";
 import { useI18nStore } from "@/hooks/useI18nStore";
 import { useViewerFeatures } from "@/hooks/useViewerFeatures";
 
@@ -80,7 +81,15 @@ export const useUserAuthStore = create<UserAuthState>((set) => ({
   },
   initialize: async () => {
     try {
-      const user = await userAuthService.me();
+      // Admin and public-user sessions are mutually exclusive. Ask the admin
+      // endpoint first and skip the user probe when it already answered, so an
+      // administrator no longer triggers a needless 401 on every page load.
+      await adminSessionChecked;
+      if (useAuthStore.getState().isAuthenticated) {
+        set({ user: null, isAuthenticated: false });
+        return;
+      }
+      const user = await userAuthService.me({ probe: true });
       set({ user, isAuthenticated: true });
     } catch {
       set({ user: null, isAuthenticated: false });

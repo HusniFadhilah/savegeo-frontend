@@ -110,7 +110,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
   initialize: async () => {
     try {
-      const user = await authService.me();
+      const user = await authService.me({ probe: true });
       set({ user, isAuthenticated: true });
     } catch {
       set({ user: null, isAuthenticated: false });
@@ -120,7 +120,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 }));
 
-void useAuthStore.getState().initialize();
+/** Resolves once the first administrator session check has finished. */
+export const adminSessionChecked: Promise<void> = useAuthStore.getState().initialize();
 
 setUnauthorizedHandler(() => {
   useViewerFeatures.getState().reset();

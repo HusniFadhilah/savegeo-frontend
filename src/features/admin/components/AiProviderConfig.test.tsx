@@ -35,4 +35,17 @@ describe("AI cost controls", () => {
       '{"openai:gpt-4o":{"input_per_million_usd":2.5,"output_per_million_usd":10}}',
     );
   });
+
+  it("shows the server-provided label when a config key has no translation", () => {
+    render(
+      <AiProviderConfig
+        items={[{ key: "ai.some_new_secret", label: "Kunci layanan baru", raw_value: "", value_type: "string", is_secret: true, is_configured: false }]}
+        values={{}}
+        onChange={vi.fn()}
+        providerStatus={{}}
+      />,
+    );
+    expect(screen.getByText("Kunci layanan baru")).toBeTruthy();
+    expect(screen.queryByText("label")).toBeNull();
+  });
 });
