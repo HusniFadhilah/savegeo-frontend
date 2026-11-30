@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { apiClient } from "./apiClient";
+import { apiClient, setUnauthorizedHandler } from "./apiClient";
 import { useI18nStore } from "@/hooks/useI18nStore";
 
 const originalLanguage = useI18nStore.getState().language;
@@ -80,4 +80,17 @@ it("redacts credential-like values from client-visible error messages", async ()
 
   await expect(apiClient.post("/analysis-jobs", { type: "carbon", payload: {} }))
     .rejects.toMatchObject({ status: 400, message: "token=[redacted]" });
+});
+
+it("does not report an expired session when a quiet session probe gets a 401", async () => {
+  const onUnauthorized = vi.fn();
+  setUnauthorizedHandler(onUnauthorized);
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(
+    new Response(JSON.stringify({ code: "unauthorized" }), { status: 401, headers: { "content-type": "application/problem+json" } }),
+  )));
+  await expect(apiClient.get("/admin/auth/me", { auth: "admin", quiet401: true })).rejects.toMatchObject({ status: 401 });
+  expect(onUnauthorized).not.toHaveBeenCalled();
+  await expect(apiClient.get("/admin/auth/me", { auth: "admin" })).rejects.toMatchObject({ status: 401 });
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  setUnauthorizedHandler(null);
 });

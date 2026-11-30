@@ -73,8 +73,8 @@ export const authService = {
   mfaSecurityEvents() {
     return apiClient.get<{ id: number; action: string; created_at: string; detail: { reason?: string; actor_username?: string } | null }[]>("/admin/auth/mfa/events", { auth: "admin" });
   },
-  me(): Promise<AdminUser> {
-    return apiClient.get<AdminUser>("/admin/auth/me", { auth: "admin" });
+  me(options?: { probe?: boolean }): Promise<AdminUser> {
+    return apiClient.get<AdminUser>("/admin/auth/me", { auth: "admin", quiet401: options?.probe });
   },
   forgotPassword(identifier: string): Promise<{ message: string }> {
     return apiClient.post<{ message: string }>("/admin/auth/forgot-password", { identifier });

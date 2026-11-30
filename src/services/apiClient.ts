@@ -23,6 +23,8 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
   /** `true` remains admin auth for backwards compatibility. */
   auth?: boolean | "app" | "admin" | "user";
   timeoutMs?: number;
+  /** Session probes expect a 401 when nobody is signed in; do not treat it as an expired session. */
+  quiet401?: boolean;
   isFormData?: boolean;
   responseType?: "json" | "blob";
 }
@@ -143,6 +145,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     auth = false,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     isFormData,
+    quiet401 = false,
     responseType = "json",
     headers,
     signal: callerSignal,
@@ -181,7 +184,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   clearTimeout(timeout);
   callerSignal?.removeEventListener("abort", abortFromCaller);
 
-  if (res.status === 401 && auth) {
+  if (res.status === 401 && auth && !quiet401) {
     if (auth === "app") {
       handleAppUnauthorized();
     } else if (auth === "user") {

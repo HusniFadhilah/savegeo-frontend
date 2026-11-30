@@ -3,7 +3,7 @@ import { getOllamaModels, getOpenRouterModels } from "../api";
 import { AI_PROVIDERS } from "../types";
 import type { AdminConfigItem, OllamaCatalog, OpenRouterModelInfo } from "../types";
 import SearchableSelect, { type SearchableOption } from "./SearchableSelect";
-import { useI18nStore } from "@/hooks/useI18nStore";
+import { hasTranslation, useI18nStore } from "@/hooks/useI18nStore";
 
 interface Props {
   items: AdminConfigItem[];
@@ -30,6 +30,7 @@ const PROVIDER_TRANSLATIONS: Record<string, { label: string; hint: string }> = {
  */
 export default function AiProviderConfig({ items, values, onChange, providerStatus }: Props) {
   const t = useI18nStore((state) => state.t);
+  const language = useI18nStore((state) => state.language);
   const groupOrder = [
     { id: "free", label: t("admin.config.ai.group.free") },
     { id: "paid", label: t("admin.config.ai.group.paid") },
@@ -97,11 +98,9 @@ export default function AiProviderConfig({ items, values, onChange, providerStat
     <>
       {items.map((item) => {
         const itemLabelKey = `admin.config.item.${item.key}.label`;
-        const translatedItemLabel = t(itemLabelKey);
-        const keyLabel = translatedItemLabel === itemLabelKey ? item.label || item.key.split(".").pop() : translatedItemLabel;
+        const keyLabel = hasTranslation(itemLabelKey, language) ? t(itemLabelKey) : item.label || item.key.split(".").pop();
         const itemDescriptionKey = `admin.config.item.${item.key}.description`;
-        const translatedItemDescription = t(itemDescriptionKey);
-        const itemDescription = translatedItemDescription === itemDescriptionKey ? item.description : translatedItemDescription;
+        const itemDescription = hasTranslation(itemDescriptionKey, language) ? t(itemDescriptionKey) : item.description;
 
         if (item.key === "ai.provider") {
           return (

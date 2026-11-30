@@ -5,7 +5,7 @@ import type { AdminConfigCategories, AdminConfigItem } from "../types";
 import AiProviderConfig from "./AiProviderConfig";
 import KeyPool from "./KeyPool";
 import { useAdmin } from "../AdminContext";
-import { useI18nStore } from "@/hooks/useI18nStore";
+import { hasTranslation, useI18nStore } from "@/hooks/useI18nStore";
 import { useAuthStore } from "@/hooks/useAuthStore";
 import { hasAdminPermission } from "@/auth/access";
 import { useBilingualCopy } from "@/hooks/useBilingualCopy";
@@ -42,8 +42,9 @@ function configItemTranslationKey(item: AdminConfigItem, field: "label" | "descr
 
 function configItemText(item: AdminConfigItem, field: "label" | "description", t: (key: string) => string) {
   const key = configItemTranslationKey(item, field);
-  const localized = t(key);
-  return localized === key ? item[field] ?? undefined : localized;
+  // `t` never returns the key for a missing entry (it humanises the last segment,
+  // e.g. "label"), so check for a real translation before using it.
+  return hasTranslation(key, useI18nStore.getState().language) ? t(key) : item[field] ?? undefined;
 }
 
 function isBooleanConfig(item: AdminConfigItem, value: string) {
