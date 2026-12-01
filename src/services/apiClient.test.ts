@@ -59,6 +59,7 @@ it("extracts a concise message from an HTML proxy error page", async () => {
 });
 
 it("keeps typed error codes but omits submitted values and internal details", async () => {
+  useI18nStore.setState({ language: "id" }); // Indonesian users see the server's specific message
   const payload = {
     code: "invalid_aoi",
     detail: [{ loc: ["body", "aoi"], msg: "AOI tidak valid", input: "private-coordinate", ctx: { path: "C:\\private\\file" } }],

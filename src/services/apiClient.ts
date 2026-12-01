@@ -2,7 +2,8 @@ import { env } from "@/config/env";
 import { clearAuthToken } from "@/services/authService";
 import { handleAppUnauthorized } from "@/services/appSession";
 import { handleUserUnauthorized } from "@/services/userAuthService";
-import { useI18nStore } from "@/hooks/useI18nStore";
+import { hasTranslation, useI18nStore } from "@/hooks/useI18nStore";
+import apiErrorCodes from "@/services/apiErrorCodes.json";
 
 export class ApiError extends Error {
   status: number;
@@ -51,7 +52,11 @@ const API_ERROR_TRANSLATION_KEYS: Record<string, string> = {
   upstream_error: "errors.api.upstreamUnavailable",
   service_unavailable: "errors.api.serverUnavailable",
   upstream_timeout: "errors.api.timeout",
+  method_not_allowed: "errors.code.method_not_allowed",
+  not_implemented: "errors.code.not_implemented",
 };
+
+const DOMAIN_ERROR_CODES = new Set<string>(apiErrorCodes.domain_codes);
 
 let onUnauthorized: (() => void) | null = null;
 
@@ -114,9 +119,26 @@ function translatedErrorCode(payload: unknown): string | null {
   return key ? useI18nStore.getState().t(key) : null;
 }
 
+/** Interface text for a registered domain code (`errors.code.*`), or null when the code has none. */
+function translatedDomainCode(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  const detail = record.detail && typeof record.detail === "object"
+    ? record.detail as Record<string, unknown> : null;
+  const code = [record.code, detail?.code].find((value): value is string =>
+    typeof value === "string" && /^[a-z0-9_]{1,80}$/i.test(value),
+  );
+  if (!code) return null;
+  const key = code.startsWith("agent_") ? "errors.code.agent"
+    : DOMAIN_ERROR_CODES.has(code) ? `errors.code.${code}` : null;
+  const { language, t } = useI18nStore.getState();
+  return key && hasTranslation(key, language) ? t(key) : null;
+}
+
 export function formatApiErrorMessage(payload: unknown, status: number): string {
   if (status >= 500) {
-    const translated = translatedErrorCode(payload) ?? useI18nStore.getState().t("errors.api.serverUnavailable");
+    const translated = translatedErrorCode(payload) ?? translatedDomainCode(payload)
+      ?? useI18nStore.getState().t("errors.api.serverUnavailable");
     const requestId = payload && typeof payload === "object" && "request_id" in payload
       ? (payload as Record<string, unknown>).request_id : undefined;
     const reference = typeof requestId === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(requestId)
@@ -125,6 +147,10 @@ export function formatApiErrorMessage(payload: unknown, status: number): string 
   }
   const translated = translatedErrorCode(payload);
   if (translated) return translated;
+  // The server writes its 4xx messages in Indonesian. English users get the
+  // interface text for the code; Indonesian users keep the server's specific message.
+  const domainText = translatedDomainCode(payload);
+  if (domainText && useI18nStore.getState().language !== "id") return domainText;
   if (typeof payload === "string") {
     const plainText = sanitizeErrorText(payload);
     if (plainText) return plainText;
@@ -136,7 +162,7 @@ export function formatApiErrorMessage(payload: unknown, status: number): string 
       if (message) return message;
     }
   }
-  return `Request failed with status ${status}`;
+  return domainText ?? `Request failed with status ${status}`;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
