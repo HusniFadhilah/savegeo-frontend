@@ -3,7 +3,7 @@ import { env } from "@/config/env";
 import { useI18nStore } from "@/hooks/useI18nStore";
 import { useAuthStore } from "@/hooks/useAuthStore";
 import { useUserAuthStore } from "@/hooks/useUserAuthStore";
-import { listFieldCaptures, syncFieldCapture, type FieldCaptureDraft } from "./api";
+import { dmrvErrorCode, listFieldCaptures, syncFieldCapture, type FieldCaptureDraft } from "./api";
 import { describeDmrvError } from "./errors";
 import { listQueuedCaptures, removeQueuedCapture, saveQueuedCapture } from "./fieldCaptureQueue";
 import type { FieldCapture } from "./integrity/types";
@@ -27,6 +27,7 @@ export default function MobileCapturePanel({ projectId, canWrite }: { projectId:
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [conflictCaptureId, setConflictCaptureId] = useState<string | null>(null);
   const autoAttempt = useRef("");
   const photoInput = useRef<HTMLInputElement | null>(null);
   const [form, setForm] = useState({
@@ -63,7 +64,12 @@ export default function MobileCapturePanel({ projectId, canWrite }: { projectId:
     try {
       const pending = await listQueuedCaptures(projectId, principalKey);
       for (const draft of pending) {
-        await syncFieldCapture(projectId, draft);
+        try {
+          await syncFieldCapture(projectId, draft);
+        } catch (cause) {
+          if (dmrvErrorCode(cause) === "capture_id_reused") setConflictCaptureId(draft.capture_id);
+          throw cause;
+        }
         await removeQueuedCapture(draft.capture_id);
       }
       setMessage(id ? "Catatan lapangan tersinkron." : "Field notes synced.");
@@ -100,6 +106,30 @@ export default function MobileCapturePanel({ projectId, canWrite }: { projectId:
       void syncPending();
     }
   }, [online, drafts, busy, syncPending, projectId]);
+
+  async function keepConflictedCaptureAsNew(captureId: string) {
+    if (!canWrite || !principalKey || busy) return;
+    const source = drafts.find((draft) => draft.capture_id === captureId);
+    if (!source) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const replacement = { ...source, capture_id: crypto.randomUUID() };
+      await saveQueuedCapture(projectId, principalKey, replacement);
+      await removeQueuedCapture(captureId);
+      setConflictCaptureId(null);
+      await syncFieldCapture(projectId, replacement);
+      await removeQueuedCapture(replacement.capture_id);
+      setMessage(id ? "Catatan disimpan sebagai catatan baru dan tersinkron." : "Saved as a new field note and synced.");
+      await Promise.all([refreshQueue(), refreshCaptures()]);
+    } catch (cause) {
+      setError(describeDmrvError(cause, t));
+      await refreshQueue();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function saveCapture(event: FormEvent) {
     event.preventDefault();
@@ -209,6 +239,14 @@ export default function MobileCapturePanel({ projectId, canWrite }: { projectId:
             </div>
           </form>
           {drafts.length > 0 && <p className="small text-warning mt-2 mb-0">{id ? `${drafts.length} catatan masih menunggu sinkronisasi di perangkat ini.` : `${drafts.length} note(s) are waiting to sync from this device.`}</p>}
+          {conflictCaptureId && drafts.some((draft) => draft.capture_id === conflictCaptureId) && <div className="alert alert-warning mt-2 mb-0" role="alert">
+            <p className="mb-2">{id
+              ? "ID catatan ini sudah dipakai untuk data lain di server. Simpan salinan lokal sebagai catatan baru untuk mempertahankan isinya; catatan server yang sudah ada tetap utuh."
+              : "This capture ID is already used for different server data. Save the local copy as a new note to keep its contents; the existing server note will remain unchanged."}</p>
+            <button type="button" className="btn btn-sm btn-outline-warning" disabled={busy} onClick={() => void keepConflictedCaptureAsNew(conflictCaptureId)}>
+              {id ? "Simpan salinan sebagai catatan baru" : "Save local copy as a new note"}
+            </button>
+          </div>}
         </>
       ) : null}
       {message && <p role="status" className="small text-success mt-2 mb-0">{message}</p>}

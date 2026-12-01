@@ -175,6 +175,17 @@ export interface MethodologyChecklist {
     url: string;
     landing_page: string;
   }[];
+  revision_notices: {
+    id: string;
+    title: string;
+    title_id: string;
+    version: string;
+    notice_date: string;
+    consultation_end: string;
+    status: string;
+    url: string;
+  }[];
+  calculation_status: "not_implemented" | null;
   expert_review_status: "not_recorded_for_pack" | null;
   approach: "area_based" | "census_based" | null;
   approach_options: ("area_based" | "census_based")[];

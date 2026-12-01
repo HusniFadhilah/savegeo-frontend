@@ -576,57 +576,76 @@ export default function FusionPanel({
             </div>
           </div>
 
-          <section className="mb-3" aria-labelledby="lc-fusion-summary-title">
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <h3 id="lc-fusion-summary-title" className="h6 fw-semibold mb-0">
-                {t("lc.fusion.summaryTitle")}
-              </h3>
-              <span className="small text-muted">
-                {t("lc.fusion.scale")}: {result.resolution}
+          <section className="lc-fusion-summary mb-4" aria-labelledby="lc-fusion-summary-title">
+            <div className="lc-fusion-summary-heading">
+              <div className="d-flex align-items-center gap-2">
+                <span className="lc-fusion-heading-icon" aria-hidden="true">
+                  <i className="bi bi-bar-chart-line" />
+                </span>
+                <h3 id="lc-fusion-summary-title" className="h6 fw-semibold mb-0">
+                  {t("lc.fusion.summaryTitle")}
+                </h3>
+              </div>
+              <span className="lc-fusion-scale-pill">
+                <i className="bi bi-grid-3x3-gap" aria-hidden="true" />
+                <span>{t("lc.fusion.scale")}: {result.resolution}</span>
               </span>
             </div>
-            <div className="row row-cols-2 row-cols-lg-4 g-2">
+            <div className="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3">
               {[
                 {
                   label: t("lc.fusion.validArea"),
-                  value: `${formatNumber(result.statistics.valid_area_ha, language)} ha`,
+                  value: String(formatNumber(result.statistics.valid_area_ha, language)) + " ha",
                   detail: t("lc.fusion.validAreaHelp"),
-                  tone: "success",
+                  icon: "bi-bounding-box",
+                  tone: "green",
                 },
                 {
                   label: t("lc.fusion.validChange"),
-                  value: `${formatNumber(result.statistics.changed_area_ha, language)} ha`,
+                  value: String(formatNumber(result.statistics.changed_area_ha, language)) + " ha",
                   detail: t("lc.fusion.changePercent", {
                     percent: result.statistics.changed_percentage.toFixed(2),
                   }),
-                  tone: "primary",
+                  icon: "bi-arrow-left-right",
+                  tone: "blue",
                 },
                 {
                   label: t("lc.fusion.noData"),
-                  value: `${formatNumber(result.statistics.no_data_area_ha, language)} ha`,
+                  value: String(formatNumber(result.statistics.no_data_area_ha, language)) + " ha",
                   detail: t("lc.fusion.noDataHelp"),
-                  tone: "secondary",
+                  icon: "bi-database-slash",
+                  tone: "amber",
                 },
                 {
-                  label: <>D</>,
+                  label: "D",
                   value: result.statistics.mean_change_score.toFixed(3),
                   detail: t("lc.fusion.meanDLabel"),
-                  tone: "info",
+                  icon: "bi-activity",
+                  tone: "violet",
                 },
               ].map((item, index) => (
                 <div className="col" key={index}>
-                  <div className="card h-100 border shadow-sm">
-                    <div className="card-body p-3">
-                      <div className="small text-muted mb-1">{item.label}</div>
-                      <div className="fs-5 fw-semibold text-nowrap">{item.value}</div>
-                      <div className="small text-muted mt-1">{item.detail}</div>
+                  <article className={"card h-100 lc-fusion-metric-card lc-fusion-metric--" + item.tone}>
+                    <div className="card-body">
+                      <div className="d-flex align-items-start justify-content-between gap-3">
+                        <div className="lc-fusion-metric-label">{item.label}</div>
+                        <span className="lc-fusion-metric-icon" aria-hidden="true">
+                          <i className={"bi " + item.icon} />
+                        </span>
+                      </div>
+                      <div className="lc-fusion-metric-value">{item.value}</div>
+                      <div className="lc-fusion-metric-detail">{item.detail}</div>
                     </div>
-                  </div>
+                  </article>
                 </div>
               ))}
             </div>
-            <details className="mt-2">
-              <summary className="small text-muted">{t("lc.fusion.moreStats")}</summary>
+            <details className="lc-fusion-more-stats mt-3">
+              <summary>
+                <i className="bi bi-sliders2-vertical" aria-hidden="true" />
+                <span>{t("lc.fusion.moreStats")}</span>
+                <i className="bi bi-chevron-down lc-fusion-details-chevron" aria-hidden="true" />
+              </summary>
               <div className="d-flex flex-wrap gap-2 pt-2 small">
                 <span className="badge bg-body-secondary text-body border">
                   {t("lc.fusion.stable")}:{" "}
@@ -640,26 +659,45 @@ export default function FusionPanel({
             </details>
           </section>
 
-          <section className="card border shadow-sm mb-3">
-            <div className="card-body p-3">
-              <div className="fw-semibold mb-2">{t("lc.fusion.commonPath")}</div>
-              <div className="row row-cols-2 row-cols-md-4 g-2 mb-2 small">
+          <section className="card lc-fusion-path-card mb-3">
+            <div className="card-body">
+              <div className="lc-fusion-path-heading">
+                <span className="lc-fusion-heading-icon lc-fusion-heading-icon--soft" aria-hidden="true">
+                  <i className="bi bi-signpost-split" />
+                </span>
+                <div className="fw-semibold">{t("lc.fusion.commonPath")}</div>
+              </div>
+              <div className="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-2 mb-3">
                 {ROUTE_ORDER.map((route) => (
                   <div className="col" key={route}>
-                    <div className="d-flex align-items-center gap-2">
-                      <span
-                        className="rounded-circle flex-shrink-0"
-                        style={{ width: 9, height: 9, background: ROUTE_COLOR[route] }}
-                      />
-                      <span>
-                        {routeLabel(route, t)}{" "}
-                        <strong>{(result.common_path.percentage[route] ?? 0).toFixed(1)}%</strong>
-                      </span>
+                    <div className="lc-fusion-route-item">
+                      <div className="d-flex align-items-center justify-content-between gap-2">
+                        <span className="d-flex align-items-center gap-2">
+                          <span
+                            className="lc-fusion-route-dot"
+                            style={{ background: ROUTE_COLOR[route] }}
+                            aria-hidden="true"
+                          />
+                          <span className="lc-fusion-route-label">{routeLabel(route, t)}</span>
+                        </span>
+                        <strong className="lc-fusion-route-value">
+                          {(result.common_path.percentage[route] ?? 0).toFixed(1)}%
+                        </strong>
+                      </div>
+                      <div className="lc-fusion-route-track" aria-hidden="true">
+                        <span
+                          style={{
+                            width: String(Math.max(0, Math.min(100, result.common_path.percentage[route] ?? 0))) + "%",
+                            background: ROUTE_COLOR[route],
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}
               </div>
-              <p className="small text-muted mb-0">
+              <p className="lc-fusion-path-note mb-0">
+                <i className="bi bi-info-circle" aria-hidden="true" />
                 {t("lc.fusion.routeSwitch", {
                   switched: formatNumber(result.statistics.route_switch_area_ha, language),
                   perPeriod: formatNumber(result.statistics.per_period_changed_area_ha, language),

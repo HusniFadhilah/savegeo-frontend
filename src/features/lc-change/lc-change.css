@@ -118,3 +118,282 @@ html[data-theme="dark"] .lc-fusion-panel .alert-info {
     padding: 0.65rem 0.8rem;
   }
 }
+
+.lc-fusion-summary-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.lc-fusion-heading-icon {
+  display: inline-grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: 0 0 auto;
+  place-items: center;
+  color: #187541;
+  background: #eaf6ee;
+  border: 1px solid #d6ebdc;
+  border-radius: 0.75rem;
+  font-size: 1rem;
+}
+
+.lc-fusion-heading-icon--soft {
+  width: 2.15rem;
+  height: 2.15rem;
+}
+
+.lc-fusion-scale-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.7rem;
+  color: #526274;
+  background: #f7faf8;
+  border: 1px solid #e2e9e5;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.lc-fusion-metric-card,
+.lc-fusion-path-card {
+  border: 1px solid #e1e8e4 !important;
+  border-radius: 1rem !important;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(22, 45, 33, 0.055);
+}
+
+.lc-fusion-metric-card {
+  --lc-metric-accent: #187541;
+  --lc-metric-tint: #eaf6ee;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease,
+    border-color 160ms ease;
+}
+
+.lc-fusion-metric-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--lc-metric-accent) 32%, #e1e8e4) !important;
+  box-shadow: 0 8px 22px rgba(22, 45, 33, 0.1);
+}
+
+.lc-fusion-metric--green {
+  --lc-metric-accent: #16804a;
+  --lc-metric-tint: #e9f7ee;
+}
+
+.lc-fusion-metric--blue {
+  --lc-metric-accent: #2873c8;
+  --lc-metric-tint: #edf5ff;
+}
+
+.lc-fusion-metric--amber {
+  --lc-metric-accent: #bd7410;
+  --lc-metric-tint: #fff5e5;
+}
+
+.lc-fusion-metric--violet {
+  --lc-metric-accent: #7655b6;
+  --lc-metric-tint: #f4efff;
+}
+
+.lc-fusion-metric-card .card-body {
+  padding: 1rem 1.05rem 1.05rem;
+}
+
+.lc-fusion-metric-label {
+  min-height: 2.5rem;
+  padding-top: 0.12rem;
+  color: #65716d;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.lc-fusion-metric-icon {
+  display: inline-grid;
+  width: 2.4rem;
+  height: 2.4rem;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--lc-metric-accent);
+  background: var(--lc-metric-tint);
+  border-radius: 0.8rem;
+  font-size: 1.05rem;
+}
+
+.lc-fusion-metric-value {
+  margin-top: 0.25rem;
+  color: #202a26;
+  font-size: clamp(1.22rem, 1.7vw, 1.55rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.lc-fusion-metric-detail {
+  margin-top: 0.45rem;
+  color: #75817c;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.lc-fusion-more-stats {
+  color: #596761;
+  font-size: 0.84rem;
+}
+
+.lc-fusion-more-stats > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.15rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.lc-fusion-more-stats > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lc-fusion-more-stats > summary > i:first-child {
+  color: #43805d;
+}
+
+.lc-fusion-details-chevron {
+  margin-left: 0.1rem;
+  font-size: 0.72rem;
+  transition: transform 160ms ease;
+}
+
+.lc-fusion-more-stats[open] .lc-fusion-details-chevron {
+  transform: rotate(180deg);
+}
+
+.lc-fusion-path-card .card-body {
+  padding: 1rem 1.1rem;
+}
+
+.lc-fusion-path-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.9rem;
+  color: #27332d;
+}
+
+.lc-fusion-route-item {
+  height: 100%;
+  padding: 0.7rem 0.75rem;
+  background: #f8faf9;
+  border: 1px solid #e9eeeb;
+  border-radius: 0.8rem;
+}
+
+.lc-fusion-route-dot {
+  width: 0.62rem;
+  height: 0.62rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(40, 55, 45, 0.06);
+}
+
+.lc-fusion-route-label {
+  color: #56635d;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.lc-fusion-route-value {
+  color: #29332e;
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+
+.lc-fusion-route-track {
+  height: 0.25rem;
+  margin-top: 0.65rem;
+  overflow: hidden;
+  background: #e8eeea;
+  border-radius: 999px;
+}
+
+.lc-fusion-route-track > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+}
+
+.lc-fusion-path-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.7rem 0.8rem;
+  color: #6c7972;
+  background: #f7faf8;
+  border-radius: 0.7rem;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.lc-fusion-path-note > i {
+  margin-top: 0.1rem;
+  color: #49805f;
+}
+
+html[data-theme="dark"] .lc-fusion-heading-icon {
+  color: #9bd7ae;
+  background: #163324;
+  border-color: #28513a;
+}
+
+html[data-theme="dark"] .lc-fusion-scale-pill,
+html[data-theme="dark"] .lc-fusion-route-item,
+html[data-theme="dark"] .lc-fusion-path-note {
+  color: #bdc9c2;
+  background: #111c18;
+  border-color: #2c4035;
+}
+
+html[data-theme="dark"] .lc-fusion-metric-card,
+html[data-theme="dark"] .lc-fusion-path-card {
+  background: #101a16;
+  border-color: #2a3c32 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+html[data-theme="dark"] .lc-fusion-metric-value,
+html[data-theme="dark"] .lc-fusion-path-heading,
+html[data-theme="dark"] .lc-fusion-route-value {
+  color: #edf4ef;
+}
+
+html[data-theme="dark"] .lc-fusion-metric-label,
+html[data-theme="dark"] .lc-fusion-metric-detail,
+html[data-theme="dark"] .lc-fusion-route-label,
+html[data-theme="dark"] .lc-fusion-more-stats {
+  color: #a8b6ae;
+}
+
+html[data-theme="dark"] .lc-fusion-route-track {
+  background: #26362d;
+}
+
+@media (max-width: 575.98px) {
+  .lc-fusion-summary-heading {
+    align-items: flex-start;
+  }
+
+  .lc-fusion-metric-label {
+    min-height: 0;
+  }
+
+  .lc-fusion-metric-value {
+    white-space: normal;
+  }
+}

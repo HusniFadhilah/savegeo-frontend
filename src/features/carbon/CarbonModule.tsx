@@ -1340,7 +1340,7 @@ export default function CarbonModule() {
         {analysisType !== "green_rankings" && analysisType !== "bluecarbon" && analysisType !== "productivity" && <AoiPanel aoi={aoi} onAoiChange={setAoi} />}
 
         {(runError || poolFailures.length > 0) && (
-          <div className="alert alert-danger shadow-sm border-start border-4 border-danger mt-3" role="alert" aria-live="assertive">
+          <div className="alert alert-danger shadow-sm border-start border-2 border-danger mt-3" role="alert" aria-live="assertive">
             <div className="d-flex align-items-start gap-2">
               <i className="bi bi-exclamation-octagon-fill mt-1" aria-hidden="true" />
               <div className="flex-grow-1 min-w-0">

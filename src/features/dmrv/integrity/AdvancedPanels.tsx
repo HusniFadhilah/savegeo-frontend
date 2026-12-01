@@ -69,7 +69,8 @@ export function MethodologyPanel(props: SectionProps) {
         title: `${check.methodology_id} v${check.methodology_version} evidence checklist`,
         status,
         payload: {
-          approach: check.approach || "area_based",
+          approach: check.approach,
+          pack_id: check.pack_id,
           items: check.items.map((item) => ({
             key: item.key,
             status: item.status,
@@ -102,8 +103,20 @@ export function MethodologyPanel(props: SectionProps) {
             <span> — {c("tanggal dokumen", "document date")}: {source.document_date}; {c("berlaku sejak", "effective since")}: {source.effective_date}</span>
           </li>)}
         </ul>
+        {check.revision_notices.length > 0 && <>
+          <strong>{c("Pemberitahuan revisi (tidak digunakan sebagai aturan aktif)", "Revision notices (not used as active rules)")}</strong>
+          <ul className="mb-2 mt-2">
+            {check.revision_notices.map((notice) => <li key={notice.id}>
+              <a href={notice.url} target="_blank" rel="noreferrer">{c(notice.title_id, notice.title)}</a>
+              <span> — {notice.version}; {c("konsultasi sampai", "consultation through")}: {notice.consultation_end}</span>
+            </li>)}
+          </ul>
+        </>}
         <span>{c("Review ahli/VVB untuk paket daftar ini belum tercatat. Pemeriksaan sumber bukan persetujuan metodologi.", "No expert/VVB review of this checklist pack is recorded. This source check is not methodology approval.")}</span>
       </aside>}
+      {check.supported && check.calculation_status === "not_implemented" && <div className="alert alert-warning" role="status">
+        {c("Paket ini hanya membantu pencatatan bukti. Kalkulator hasil bersih metodologi belum tersedia; checklist tidak menyatakan kelayakan atau hasil karbon.", "This pack only supports evidence tracking. The method-specific net outcome calculator is not available; the checklist does not determine eligibility or carbon results.")}
+      </div>}
       {!check.supported ? (
         <div className="alert alert-info">
           <strong>{c("Belum ada paket untuk versi ini", "No curated pack for this version")}</strong>
@@ -114,12 +127,11 @@ export function MethodologyPanel(props: SectionProps) {
           <div className="d-flex flex-wrap justify-content-between gap-2 align-items-center">
             <h3 className="h6 mb-0">{check.methodology_id} v{check.methodology_version} · {c("paket ringkas untuk review", "review aid")}</h3>
           </div>
-          <Field label={c("Pendekatan metodologi", "Methodology approach")}>
-            <select className="form-select" value={check.approach || "area_based"} onChange={(event) => changeApproach(event.target.value as "area_based" | "census_based")}>
-              <option value="area_based">{c("Berbasis area", "Area-based")}</option>
-              <option value="census_based">{c("Berbasis sensus", "Census-based")}</option>
+          {check.approach_options.length > 0 && <Field label={c("Pendekatan metodologi", "Methodology approach")}>
+            <select className="form-select" value={check.approach || check.approach_options[0]} onChange={(event) => changeApproach(event.target.value as "area_based" | "census_based")}>
+              {check.approach_options.map((option) => <option key={option} value={option}>{option === "area_based" ? c("Berbasis area", "Area-based") : c("Berbasis sensus", "Census-based")}</option>)}
             </select>
-          </Field>
+          </Field>}
           <div className="integrity-methodology-list">
             {check.items.map((item) => (
               <article className="integrity-methodology-item" key={item.key}>

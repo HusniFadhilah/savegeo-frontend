@@ -51,6 +51,7 @@ const API_ERROR_TRANSLATION_KEYS: Record<string, string> = {
   internal_error: "errors.api.serverUnavailable",
   upstream_error: "errors.api.upstreamUnavailable",
   service_unavailable: "errors.api.serverUnavailable",
+  password_reset_email_unavailable: "errors.api.passwordResetEmailUnavailable",
   upstream_timeout: "errors.api.timeout",
   method_not_allowed: "errors.code.method_not_allowed",
   not_implemented: "errors.code.not_implemented",
