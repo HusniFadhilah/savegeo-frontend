@@ -5,6 +5,7 @@ interface Props {
   loading: boolean;
   error: string | null;
   alerts: BmkgAlert[] | null;
+  onRetry?: () => void;
 }
 
 /**
@@ -12,7 +13,7 @@ interface Props {
  * feed content (title/area/description/published_at) is untrusted external
  * text - rendered as plain React children only, never dangerouslySetInnerHTML.
  */
-export default function BmkgAlerts({ loading, error, alerts }: Props) {
+export default function BmkgAlerts({ loading, error, alerts, onRetry }: Props) {
   const c = useBilingualCopy();
   if (loading) {
     return (
@@ -25,8 +26,9 @@ export default function BmkgAlerts({ loading, error, alerts }: Props) {
 
   if (error) {
     return (
-      <div className="alert alert-warning py-2 mb-3">
-        <strong>{c("Peringatan BMKG tidak dapat dimuat.", "BMKG alerts could not be loaded.")}</strong> {error}
+      <div className="alert alert-warning py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
+        <span><strong>{c("Peringatan BMKG tidak dapat dimuat.", "BMKG alerts could not be loaded.")}</strong> {error}</span>
+        {onRetry && <button type="button" className="btn btn-sm btn-outline-warning text-nowrap" onClick={onRetry}><i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />{c("Coba lagi", "Try again")}</button>}
       </div>
     );
   }

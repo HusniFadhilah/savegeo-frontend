@@ -6,6 +6,7 @@ interface Props {
   loading: boolean;
   error: string | null;
   sources: DisasterSourcesMap | null;
+  onRetry?: () => void;
 }
 
 /**
@@ -14,7 +15,7 @@ interface Props {
  * Leaflet map by DisasterEventMap; this panel only renders the
  * configured/not-configured status cards.
  */
-export default function SourceStatusPanel({ loading, error, sources }: Props) {
+export default function SourceStatusPanel({ loading, error, sources, onRetry }: Props) {
   const c = useBilingualCopy();
   if (loading) {
     return (
@@ -26,7 +27,12 @@ export default function SourceStatusPanel({ loading, error, sources }: Props) {
   }
 
   if (error) {
-    return <div className="alert alert-danger py-2 mb-3">{error}</div>;
+    return (
+      <div className="alert alert-danger py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
+        <span>{error}</span>
+        {onRetry && <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" onClick={onRetry}><i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />{c("Coba lagi", "Try again")}</button>}
+      </div>
+    );
   }
 
   if (!sources) return null;

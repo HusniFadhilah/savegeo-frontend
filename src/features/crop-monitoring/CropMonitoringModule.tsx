@@ -3,8 +3,9 @@ import { useAoiStore } from "@/hooks/useAoiStore";
 import { useFieldStore } from "@/hooks/useFieldStore";
 import { useI18nStore } from "@/hooks/useI18nStore";
 import { ApiError } from "@/services/apiClient";
+import { retryAnalysisJob } from "@/services/analysisJobs";
 import { getCropMonitoringCommodities, getWeatherProviders, runCropMonitoring } from "./api";
-import { DEFAULT_SUB_ANALYSES, type Commodity, type CropMonitoringPeriodInput, type CropMonitoringPeriodMode, type CropMonitoringResult, type FloodResult, type SubAnalysisKey, type TimeseriesResult, type WeatherProvider } from "./types";
+import { DEFAULT_SUB_ANALYSES, type Commodity, type CropMonitoringPeriodInput, type CropMonitoringPeriodMode, type CropMonitoringRequest, type CropMonitoringResult, type FloodResult, type SubAnalysisKey, type TimeseriesResult, type WeatherProvider } from "./types";
 import { fmtNum, fmtPct, styleFor, HEALTH_LABEL_STYLE, RISK_LEVEL_STYLE, WATER_STRESS_STYLE, localizeCropLabel, localizeCropMessage, localizeCropReason, localizeCropSubAnalysis, localizeGrowthStage } from "./utils";
 import { parseQuery, updateUrlFromState } from "./lib/cropMonitoringQueryState";
 import { progressiveRun } from "./lib/progressiveRun";
@@ -129,6 +130,9 @@ export default function CropMonitoringModule() {
   // Run state
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const [failedSections, setFailedSections] = useState<SubAnalysisKey[]>([]);
+  const [failedJobIds, setFailedJobIds] = useState<Partial<Record<SubAnalysisKey, string>>>({});
+  const [retryPayload, setRetryPayload] = useState<CropMonitoringRequest | null>(null);
   const [result, setResult] = useState<CropMonitoringResult | null>(null);
   const [lastPeriod, setLastPeriod] = useState<CropMonitoringPeriodInput | undefined>(undefined);
 
@@ -139,6 +143,9 @@ export default function CropMonitoringModule() {
     setRunning(false);
     setProgress("");
     setRunError(null);
+    setFailedSections([]);
+    setFailedJobIds({});
+    setRetryPayload(null);
     setModisProductivityResults({});
     const field = useFieldStore.getState().selectedField;
     if (field && JSON.stringify(field.geojson) !== geometrySignature) useFieldStore.getState().clearSelection();
@@ -175,22 +182,79 @@ export default function CropMonitoringModule() {
     const current = () => runGeneration.current === generation && useFieldStore.getState().selectedField?.id === fieldId;
     setRunning(true);
     setRunError(null);
+    setFailedSections([]);
+    setFailedJobIds({});
     setResult(null);
     setProgress(t("crop.progress.loading"));
     setLastPeriod(period);
+    const payload: CropMonitoringRequest = {
+      field_id: fieldId, period, sub_analyses: subs,
+      weather_source: weatherSource as "gee" | "openmeteo",
+      timeseries_index: timeseriesIndex, scale: 10,
+      data_sources: { sentinel1: sentinel1Enabled },
+      ...(compareSeasonEnabled ? { compare_years: compareYears } : {}),
+    };
+    setRetryPayload(payload);
     try {
-      await progressiveRun({
-        field_id: fieldId, period, sub_analyses: subs,
-        weather_source: weatherSource as "gee" | "openmeteo",
-        timeseries_index: timeseriesIndex, scale: 10,
-        data_sources: { sentinel1: sentinel1Enabled },
-        ...(compareSeasonEnabled ? { compare_years: compareYears } : {}),
-      }, runCropMonitoring, setResult,
+      await progressiveRun(payload, runCropMonitoring, setResult,
       (finished, total) => setProgress(t("crop.progress.completed", { finished, total })),
       (sections, err) => {
         const message = err instanceof ApiError ? localizeCropMessage(err.message, t) ?? err.message : t("crop.runFailed");
+        setFailedSections((current) => [...new Set([...current, ...sections])]);
+        const jobId = err instanceof ApiError && err.payload && typeof err.payload === "object"
+          ? (err.payload as { job_id?: unknown }).job_id
+          : undefined;
+        if (typeof jobId === "string" && err instanceof ApiError && (err.status === 0 || err.status >= 500 || [408, 425, 429].includes(err.status))) {
+          setFailedJobIds((current) => ({ ...current, ...Object.fromEntries(sections.map((section) => [section, jobId])) }));
+        }
         setRunError((previous) => [previous, `${sections.map((section) => localizeCropSubAnalysis(section, t)).join(", ")}: ${message}`].filter(Boolean).join("; "));
       }, current);
+    } finally {
+      if (current()) setRunning(false);
+    }
+  }
+
+  async function handleRetryFailedSections() {
+    const payload = retryPayload;
+    const sections = [...failedSections];
+    const fieldId = selectedField?.id;
+    if (!payload || !sections.length || fieldId == null || running) return;
+    const generation = ++runGeneration.current;
+    const current = () => runGeneration.current === generation && useFieldStore.getState().selectedField?.id === fieldId;
+    setRunning(true);
+    setRunError(null);
+    setFailedSections([]);
+    setFailedJobIds({});
+    setProgress(t("crop.progress.loading"));
+    try {
+      await progressiveRun(
+        { ...payload, sub_analyses: sections },
+        async (request) => {
+          if (request.sub_analyses?.includes("risk_score")) {
+            return runCropMonitoring({ ...request, sub_analyses: ["risk_score"] });
+          }
+          const ids = [...new Set((request.sub_analyses ?? []).map((section) => failedJobIds[section]).filter((id): id is string => Boolean(id)))];
+          const allSectionsHaveSameJob = Boolean(request.sub_analyses?.length) && request.sub_analyses.every((section) => failedJobIds[section] === ids[0]);
+          return ids.length === 1 && allSectionsHaveSameJob
+            ? retryAnalysisJob<CropMonitoringResult>(ids[0], { timeoutMs: 650_000 })
+            : runCropMonitoring(request);
+        },
+        setResult,
+        (finished, total) => setProgress(t("crop.progress.completed", { finished, total })),
+        (retrySections, err) => {
+          const message = err instanceof ApiError ? localizeCropMessage(err.message, t) ?? err.message : t("crop.runFailed");
+          setFailedSections((current) => [...new Set([...current, ...retrySections])]);
+          const jobId = err instanceof ApiError && err.payload && typeof err.payload === "object"
+            ? (err.payload as { job_id?: unknown }).job_id
+            : undefined;
+          if (typeof jobId === "string" && err instanceof ApiError && (err.status === 0 || err.status >= 500 || [408, 425, 429].includes(err.status))) {
+            setFailedJobIds((current) => ({ ...current, ...Object.fromEntries(retrySections.map((section) => [section, jobId])) }));
+          }
+          setRunError((previous) => [previous, `${retrySections.map((section) => localizeCropSubAnalysis(section, t)).join(", ")}: ${message}`].filter(Boolean).join("; "));
+        },
+        current,
+        result,
+      );
     } finally {
       if (current()) setRunning(false);
     }
@@ -387,7 +451,17 @@ export default function CropMonitoringModule() {
           {!selectedField && (
             <small className="text-muted d-block mt-2">{t("crop.selectFieldHint")}</small>
           )}
-          {runError && <div className="alert alert-warning py-2 mt-2 small mb-0">{runError}</div>}
+          {runError && (
+            <div className="alert alert-warning py-2 mt-2 small mb-0 d-flex align-items-start justify-content-between gap-2" role="alert">
+              <span>{runError}</span>
+              {failedSections.length > 0 && (
+                <button type="button" className="btn btn-sm btn-outline-warning text-nowrap" onClick={() => void handleRetryFailedSections()} disabled={running}>
+                  <i className={`bi ${running ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />
+                  {t("admin.retry")}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

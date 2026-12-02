@@ -2,6 +2,7 @@ import CropPanelAccordion from "./CropPanelAccordion";
 import { useState } from "react";
 import { ApiError } from "@/services/apiClient";
 import { runCropMonitoring } from "../api";
+import { retryAnalysisJob } from "@/services/analysisJobs";
 import { fmtNum, fmtPct, styleFor, FLOOD_SEVERITY_STYLE, localizeCropLabel, localizeCropMessage, localizeCropReason } from "../utils";
 import type { FloodResult } from "../types";
 import { useI18nStore } from "@/hooks/useI18nStore";
@@ -25,23 +26,35 @@ export default function FloodImpactPanel({ fieldId, flood, onResult }: Props) {
   const [postDate, setPostDate] = useState("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedRequest, setFailedRequest] = useState<Parameters<typeof runCropMonitoring>[0] | null>(null);
+  const [failedJobId, setFailedJobId] = useState<string | null>(null);
 
-  async function handleRun() {
-    if (!preDate || !postDate) {
+  async function handleRun(retryFailed = false) {
+    if ((!retryFailed && (!preDate || !postDate)) || (retryFailed && !failedRequest)) {
       setError(t("crop.flood.datesRequired"));
       return;
     }
+    const request: Parameters<typeof runCropMonitoring>[0] = retryFailed && failedRequest ? failedRequest : {
+      field_id: fieldId,
+      sub_analyses: ["flood"],
+      flood: { pre_date: preDate, post_date: postDate },
+    };
     setRunning(true);
     setError(null);
     try {
-      const res = await runCropMonitoring({
-        field_id: fieldId,
-        sub_analyses: ["flood"],
-        flood: { pre_date: preDate, post_date: postDate },
-      });
+      const res = retryFailed && failedJobId
+        ? await retryAnalysisJob<Awaited<ReturnType<typeof runCropMonitoring>>>(failedJobId, { timeoutMs: 650_000 })
+        : await runCropMonitoring(request);
       onResult(res.sub_analyses.flood ?? { available: false, reason: t("crop.noResult") });
+      setFailedRequest(null);
+      setFailedJobId(null);
     } catch (err) {
       setError(err instanceof ApiError ? localizeCropMessage((err.payload as { detail?: string })?.detail ?? err.message, t) ?? err.message : t("crop.flood.runFailed"));
+      setFailedRequest(request);
+      const jobId = err instanceof ApiError && err.payload && typeof err.payload === "object"
+        ? (err.payload as { job_id?: unknown }).job_id
+        : undefined;
+      setFailedJobId(typeof jobId === "string" && err instanceof ApiError && (err.status === 0 || err.status >= 500 || [408, 425, 429].includes(err.status)) ? jobId : null);
     } finally {
       setRunning(false);
     }
@@ -70,7 +83,7 @@ export default function FloodImpactPanel({ fieldId, flood, onResult }: Props) {
           )}
         </button>
       </div>
-      {error && <div className="alert alert-danger py-2 small mb-2">{error}</div>}
+      {error && <div className="alert alert-danger py-2 small mb-2 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{error}</span><button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={running} onClick={() => void handleRun(true)}><i className={`bi ${running ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button></div>}
 
       {!flood ? (
         <div className="alert alert-secondary py-2 mb-0 small">{t("crop.notRun")}</div>

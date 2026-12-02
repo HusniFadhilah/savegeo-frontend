@@ -5,6 +5,7 @@ import { useBilingualCopy } from "@/hooks/useBilingualCopy";
 import { useUiStore } from "@/hooks/useUiStore";
 import { useAoiStore } from "@/hooks/useAoiStore";
 import { ApiError } from "@/services/apiClient";
+import { retryAnalysisJob } from "@/services/analysisJobs";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import InfoTip from "@/components/ui/InfoTip";
 import AoiPickerModal from "@/components/map/AoiPickerModal";
@@ -153,6 +154,8 @@ export default function LcChangeModule() {
 
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const [retryYears, setRetryYears] = useState<number[]>([]);
+  const [retryJobIds, setRetryJobIds] = useState<Record<number, string>>({});
   const [yearData, setYearData] = useState<Record<number, LcYearResult>>({});
   const [completedAnalysisSignature, setCompletedAnalysisSignature] = useState<string | null>(null);
   const [activeYears, setActiveYears] = useState<number[]>([]);
@@ -163,10 +166,12 @@ export default function LcChangeModule() {
   const [changeMapCache, setChangeMapCache] = useState<Record<string, LcChangeMapResponse>>({});
   const [changeMapLoading, setChangeMapLoading] = useState(false);
   const [changeMapError, setChangeMapError] = useState<string | null>(null);
+  const [changeMapRetryCount, setChangeMapRetryCount] = useState(0);
   const [tab, setTab] = useState<Tab>("matrix");
   const [trans, setTrans] = useState<TransitionData | null>(null);
   const [transitionLoading, setTransitionLoading] = useState(false);
   const [transitionError, setTransitionError] = useState<string | null>(null);
+  const [transitionRetryCount, setTransitionRetryCount] = useState(0);
   const runGeneration = useRef(0);
 
   useEffect(() => {
@@ -341,6 +346,7 @@ export default function LcChangeModule() {
       : null;
   const analysisSignature = JSON.stringify({
     aoi,
+    years,
     dataset,
     dateMode,
     startMonth,
@@ -414,7 +420,7 @@ export default function LcChangeModule() {
     };
     // The serialized request covers AOI, periods, source, and threshold.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transitionRequestKey, yearData, completedAnalysisSignature, analysisSignature]);
+  }, [transitionRequestKey, yearData, completedAnalysisSignature, analysisSignature, transitionRetryCount]);
 
   // Fetch the changed-pixel map for the current pair whenever it's needed
   // (matrix/netchange/timeseries tabs don't need it - only fetch lazily when
@@ -471,7 +477,7 @@ export default function LcChangeModule() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aoi, changeMapCacheKey, tab, completedAnalysisSignature, analysisSignature]);
+  }, [aoi, changeMapCacheKey, tab, completedAnalysisSignature, analysisSignature, changeMapRetryCount]);
 
   const onDatasetChange = (value: LcDataset) => {
     value = canonicalLandCoverKey(value);
@@ -513,8 +519,11 @@ export default function LcChangeModule() {
     setActiveYears([]);
     setChangeMapCache({});
     setRunError(null);
+    setRetryYears([]);
+    setRetryJobIds({});
   }, [
     aoi,
+    years,
     dataset,
     dateMode,
     startMonth,
@@ -525,7 +534,7 @@ export default function LcChangeModule() {
     dwProbabilityThreshold,
   ]);
 
-  const runAnalysis = useCallback(async () => {
+  const runAnalysis = useCallback(async (onlyFailedYears = false) => {
     const generation = runGeneration.current;
     if (!aoi) {
       setRunError(t("lc.run.drawAoiFirst"));
@@ -546,26 +555,34 @@ export default function LcChangeModule() {
       return;
     }
 
+    const yearsToRun = onlyFailedYears
+      ? retryYears.filter((year) => uniqueYears.includes(year))
+      : uniqueYears;
+    if (!yearsToRun.length) return;
+
     setRunError(null);
     setRunning(true);
-    setChangeMapCache({});
+    setRetryYears([]);
+    if (!onlyFailedYears) setChangeMapCache({});
     setChangeMapError(null);
-    setYearData({});
-    setActiveYears([]);
-    const collected: Record<number, LcYearResult> = {};
-    const failedYears: Array<{ year: number; message: string }> = [];
+    if (!onlyFailedYears) {
+      setYearData({});
+      setActiveYears([]);
+    }
+    const collected: Record<number, LcYearResult> = onlyFailedYears ? { ...yearData } : {};
+    const failedYears: Array<{ year: number; message: string; jobId?: string }> = [];
 
-    showLoading(t("lc.analysisProgress.title"), t("lc.analysisProgress.yearsProcessed", { processed: 0, total: uniqueYears.length }));
+    showLoading(t("lc.analysisProgress.title"), t("lc.analysisProgress.yearsProcessed", { processed: 0, total: yearsToRun.length }));
     let processedYears = 0;
     // The analysis worker pool is small. Run two yearly summaries in parallel
     // to use it efficiently without flooding the job queue for long ranges.
-    for (let i = 0; i < uniqueYears.length; i += 2) {
+    for (let i = 0; i < yearsToRun.length; i += 2) {
       if (generation !== runGeneration.current) break;
-      const batch = uniqueYears.slice(i, i + 2);
+      const batch = yearsToRun.slice(i, i + 2);
       await Promise.all(
         batch.map(async (year) => {
           try {
-            const res = await analyzeLandCoverYear({
+            const request: Parameters<typeof analyzeLandCoverYear>[0] = {
               aoi: { geojson: aoi },
               year,
               datasets: [dataset],
@@ -573,7 +590,11 @@ export default function LcChangeModule() {
               ...(hasConfidence && dwThresholdEnabled
                 ? { dw_probability_threshold: dwProbabilityThreshold }
                 : {}),
-            });
+            };
+            const savedJobId = onlyFailedYears ? retryJobIds[year] : undefined;
+            const res = savedJobId
+              ? await retryAnalysisJob<Awaited<ReturnType<typeof analyzeLandCoverYear>>>(savedJobId, { timeoutMs: 650_000 })
+              : await analyzeLandCoverYear(request);
             const bucket = res[dataset];
             if (bucket?.classes) {
               collected[year] = bucket;
@@ -582,17 +603,23 @@ export default function LcChangeModule() {
             }
           } catch (err) {
             console.error(`LC-change: gagal memuat tahun ${year}`, err);
+            const jobId = err instanceof ApiError && err.payload && typeof err.payload === "object"
+              ? (err.payload as { job_id?: unknown }).job_id
+              : undefined;
             failedYears.push({
               year,
               message:
                 err instanceof ApiError ? err.message : "Kesalahan saat memproses Dynamic World.",
             });
+            if (typeof jobId === "string" && err instanceof ApiError && (err.status === 0 || err.status >= 500 || [408, 425, 429].includes(err.status))) {
+              failedYears[failedYears.length - 1] = { ...failedYears[failedYears.length - 1], jobId };
+            }
           } finally {
             if (generation === runGeneration.current) {
               processedYears += 1;
               setLoadingProgress(
-                Math.round((processedYears / uniqueYears.length) * 85) + 5,
-                t("lc.analysisProgress.yearsProcessed", { processed: processedYears, total: uniqueYears.length }),
+                Math.round((processedYears / yearsToRun.length) * 85) + 5,
+                t("lc.analysisProgress.yearsProcessed", { processed: processedYears, total: yearsToRun.length }),
               );
             }
           }
@@ -607,6 +634,9 @@ export default function LcChangeModule() {
       .map(Number)
       .sort((a, b) => a - b);
     failedYears.sort((a, b) => a.year - b.year);
+    setYearData(collected);
+    setRetryYears(failedYears.map(({ year }) => year));
+    setRetryJobIds(Object.fromEntries(failedYears.flatMap(({ year, jobId }) => jobId ? [[year, jobId] as const] : [])));
     if (successYears.length < 2) {
       const detail = failedYears.map(({ year, message }) => `${year}: ${message}`).join(" | ");
       setRunError(
@@ -620,7 +650,6 @@ export default function LcChangeModule() {
       const detail = failedYears.map(({ year, message }) => `${year}: ${message}`).join(" | ");
       setRunError(`Sebagian tahun berhasil, tetapi ${detail}`);
     }
-    setYearData(collected);
     setCompletedAnalysisSignature(analysisSignature);
     setActiveYears(successYears);
     setPeriodFromYear(successYears[0]);
@@ -630,6 +659,9 @@ export default function LcChangeModule() {
     analysisSignature,
     aoi,
     years,
+    retryYears,
+    retryJobIds,
+    yearData,
     dataset,
     dateMode,
     isDynamicWorldCompatible,
@@ -1071,8 +1103,14 @@ export default function LcChangeModule() {
             <hr />
 
             {runError && (
-              <div className="alert alert-danger py-2 mb-2" style={{ fontSize: ".8rem" }}>
-                {runError}
+              <div className="alert alert-danger py-2 mb-2 d-flex align-items-start justify-content-between gap-2" style={{ fontSize: ".8rem" }} role="alert">
+                <span>{runError}</span>
+                {retryYears.length > 0 && (
+                  <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={running} onClick={() => void runAnalysis(true)}>
+                    <i className={`bi ${running ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />
+                    {t("admin.retry")}
+                  </button>
+                )}
               </div>
             )}
 
@@ -1308,8 +1346,9 @@ export default function LcChangeModule() {
                     </p>
                   )}
                   {transitionError && (
-                    <div role="alert" className="alert alert-danger">
-                      {transitionError}
+                    <div role="alert" className="alert alert-danger d-flex align-items-center justify-content-between gap-2">
+                      <span>{transitionError}</span>
+                      <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={transitionLoading} onClick={() => setTransitionRetryCount((count) => count + 1)}><i className={`bi ${transitionLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button>
                     </div>
                   )}
                   {tab === "matrix" && trans && (
@@ -1337,6 +1376,7 @@ export default function LcChangeModule() {
                       changeMapData={changeMapData}
                       changeMapLoading={changeMapLoading}
                       changeMapError={changeMapError}
+                      onRetryChangeMap={() => setChangeMapRetryCount((count) => count + 1)}
                       startMonth={dateMode === "year" ? 1 : startMonth}
                       endMonth={dateMode === "year" ? 12 : endMonth}
                       startDateA={dateRangeA?.start}

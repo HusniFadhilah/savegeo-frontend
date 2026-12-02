@@ -8,6 +8,7 @@ export async function progressiveRun(
   progress: (finished: number, total: number) => void,
   failed: (sections: SubAnalysisKey[], error: unknown) => void,
   current: () => boolean,
+  initialResult: CropMonitoringResult | null = null,
 ) {
   const selected: SubAnalysisKey[] = [...new Set(payload.sub_analyses ?? [])].filter((key) => key !== "flood");
   const groups: SubAnalysisKey[][] = [
@@ -18,8 +19,8 @@ export async function progressiveRun(
   const total = groups.length + Number(needsRisk);
   let next = 0;
   let finished = 0;
-  let merged: CropMonitoringResult | null = null;
-  const execute = async (sections: SubAnalysisKey[]) => {
+  let merged: CropMonitoringResult | null = initialResult;
+  const execute = async (sections: SubAnalysisKey[], failedSections: SubAnalysisKey[] = sections) => {
     try {
       const result = await run({ ...payload, sub_analyses: sections });
       if (!current()) return;
@@ -30,7 +31,7 @@ export async function progressiveRun(
       };
       publish(merged);
     } catch (error) {
-      if (current()) failed(sections, error);
+      if (current()) failed(failedSections, error);
     } finally {
       if (current()) progress(++finished, total);
     }
@@ -39,5 +40,5 @@ export async function progressiveRun(
     while (current() && next < groups.length) await execute(groups[next++]);
   }));
   // Server derives risk from its own cached sections, never from client statistics.
-  if (current() && needsRisk) await execute(selected);
+  if (current() && needsRisk) await execute(selected, ["risk_score"]);
 }

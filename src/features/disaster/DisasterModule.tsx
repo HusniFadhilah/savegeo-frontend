@@ -95,6 +95,7 @@ export default function DisasterModule() {
   const [eventResult, setEventResult] = useState<DisasterEventMapResponse | null>(null);
   const [eventLoading, setEventLoading] = useState(false);
   const [eventError, setEventError] = useState<string | null>(null);
+  const [retryEventRequest, setRetryEventRequest] = useState<Parameters<typeof analyzeDisasterEvent>[0] | null>(null);
   const [lastAnalysis, setLastAnalysis] = useState<"dem" | "event">("dem");
   const [eventPeriod, setEventPeriod] = useState<Record<string, string> | null>(null);
   const [demResult, setDemResult] = useState<DemSlopeResult | null>(null);
@@ -106,6 +107,7 @@ export default function DisasterModule() {
     setEventResult(null);
     setDemError(null);
     setEventError(null);
+    setRetryEventRequest(null);
   }, [aoi]);
 
   function errorMessage(err: unknown, fallback: string): string {
@@ -155,6 +157,22 @@ export default function DisasterModule() {
       setDemError(errorMessage(err, "Terjadi kesalahan jaringan saat memuat DEM."));
     } finally {
       setDemLoading(false);
+    }
+  }
+
+  async function handleRetryEvent() {
+    const request = retryEventRequest;
+    if (!request || eventLoading) return;
+    setEventLoading(true);
+    setEventError(null);
+    try {
+      const res = await analyzeDisasterEvent(request);
+      if (!res.success || !res.tile_url) throw new Error("Backend tidak menyediakan layer hasil analisis.");
+      setEventResult(res);
+    } catch (error) {
+      setEventError(errorMessage(error, "Analisis bencana gagal. Periksa tanggal dan ketersediaan data."));
+    } finally {
+      setEventLoading(false);
     }
   }
 
@@ -211,15 +229,17 @@ export default function DisasterModule() {
           setEventError(null);
           setEventResult(null);
           setEventPeriod(Object.fromEntries(keys.map((k) => [k, String(params[k])])));
+          const eventRequest: Parameters<typeof analyzeDisasterEvent>[0] = {
+            aoi: toAoiPayload(aoi),
+            event_type: eventType as "fire" | "flood" | "landslide",
+            before_start: String(dates[0]),
+            before_end: String(dates[1]),
+            after_start: String(dates[2]),
+            after_end: String(dates[3]),
+          };
+          setRetryEventRequest(eventRequest);
           try {
-            const res = await analyzeDisasterEvent({
-              aoi: toAoiPayload(aoi),
-              event_type: eventType as "fire" | "flood" | "landslide",
-              before_start: String(dates[0]),
-              before_end: String(dates[1]),
-              after_start: String(dates[2]),
-              after_end: String(dates[3]),
-            });
+            const res = await analyzeDisasterEvent(eventRequest);
             if (!res.success || !res.tile_url)
               throw new Error("Backend tidak menyediakan layer hasil analisis.");
             setEventResult(res);
@@ -318,14 +338,15 @@ export default function DisasterModule() {
         </div>
 
         <div className="col-lg-9">
-          <SourceStatusPanel loading={sourcesLoading} error={sourcesError} sources={sources} />
-          <BmkgAlerts loading={alertsLoading} error={alertsError} alerts={alerts} />
-          <DemSlopeControls loading={demLoading} error={demError} result={demResult} />
+          <SourceStatusPanel loading={sourcesLoading} error={sourcesError} sources={sources} onRetry={() => void handleLoadSources()} />
+          <BmkgAlerts loading={alertsLoading} error={alertsError} alerts={alerts} onRetry={() => void handleLoadBmkg()} />
+          <DemSlopeControls loading={demLoading} error={demError} result={demResult} onRetry={() => void handleLoadDem()} />
 
           {eventLoading && <p role="status">{c("Analisis bencana sedang diproses oleh backend.", "The backend is processing the disaster analysis.")}</p>}
           {eventError && (
-            <p role="alert" className="text-danger">
-              {eventError}
+            <p role="alert" className="text-danger d-flex align-items-center gap-2">
+              <span>{eventError}</span>
+              {retryEventRequest && <button type="button" className="btn btn-sm btn-outline-danger" disabled={eventLoading} onClick={() => void handleRetryEvent()}><i className={`bi ${eventLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{c("Coba lagi", "Try again")}</button>}
             </p>
           )}
           {eventResult && (

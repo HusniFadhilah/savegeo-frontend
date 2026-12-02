@@ -2057,8 +2057,11 @@ export default function ImageryModule() {
           <hr />
 
           {searchError && (
-            <div className="alert alert-danger py-2 mb-2" style={{ fontSize: ".8rem" }}>
-              {searchError}
+            <div className="alert alert-danger py-2 mb-2 d-flex align-items-center justify-content-between gap-2" style={{ fontSize: ".8rem" }} role="alert">
+              <span>{searchError}</span>
+              <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={searching || !supportsSearch} onClick={() => void searchScenes()}>
+                <i className={`bi ${searching ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}
+              </button>
             </div>
           )}
 
@@ -2074,8 +2077,11 @@ export default function ImageryModule() {
             )}
           </button>
           {demError && (
-            <div className="alert alert-danger py-2 mt-2 mb-0" style={{ fontSize: ".8rem" }}>
-              {demError}
+            <div className="alert alert-danger py-2 mt-2 mb-0 d-flex align-items-center justify-content-between gap-2" style={{ fontSize: ".8rem" }} role="alert">
+              <span>{demError}</span>
+              <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={demLoading} onClick={() => void loadDemTerrain(demLayerMode === "none" ? "dem" : demLayerMode)}>
+                <i className={`bi ${demLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}
+              </button>
             </div>
           )}
         </div>
@@ -2331,7 +2337,7 @@ export default function ImageryModule() {
 
         {viewMode === "single" && (
           <>
-            {tileError && <div className="alert alert-danger py-2 mb-3">{tileError}</div>}
+            {tileError && <div className="alert alert-danger py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{tileError}</span>{selectedScene && supportsPreview && <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={tileLoading} onClick={() => void loadSceneTile(selectedScene)}><i className={`bi ${tileLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button>}</div>}
             {tileRenderMode !== "mosaic" && selectedScene?.cloud_cover_pct != null && selectedScene.cloud_cover_pct > 60 && (
               <div className="alert alert-warning py-2 mb-3 small">
                 <i className="bi bi-cloud-haze2 me-1" />
@@ -2582,7 +2588,7 @@ export default function ImageryModule() {
                     />
                   </div>
                 </div>
-                {compareError && <div className="alert alert-danger py-2 mb-2">{compareError}</div>}
+                {compareError && <div className="alert alert-danger py-2 mb-2 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{compareError}</span><button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={compareLoading} onClick={() => void loadCompare()}><i className={`bi ${compareLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button></div>}
                 <button className="btn btn-warning fw-bold" disabled={compareLoading} onClick={loadCompare}>
                   {compareLoading ? (
                     <>

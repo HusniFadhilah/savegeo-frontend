@@ -5,6 +5,7 @@ interface Props {
   loading: boolean;
   error: string | null;
   result: DemSlopeResult | null;
+  onRetry?: () => void;
 }
 
 /**
@@ -12,7 +13,7 @@ interface Props {
  * The DEM/slope tile layer itself is added to the map by DisasterEventMap;
  * this panel just shows the stats + configured/fallback banner.
  */
-export default function DemSlopeControls({ loading, error, result }: Props) {
+export default function DemSlopeControls({ loading, error, result, onRetry }: Props) {
   const c = useBilingualCopy();
   if (loading) {
     return (
@@ -24,7 +25,12 @@ export default function DemSlopeControls({ loading, error, result }: Props) {
   }
 
   if (error) {
-    return <div className="alert alert-danger py-2 mb-3">{error}</div>;
+    return (
+      <div className="alert alert-danger py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
+        <span>{error}</span>
+        {onRetry && <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" onClick={onRetry}><i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />{c("Coba lagi", "Try again")}</button>}
+      </div>
+    );
   }
 
   if (!result) return null;

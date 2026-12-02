@@ -104,9 +104,11 @@ export default function DisasterDashboard() {
   const [detail, setDetail] = useState<DisasterEventDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailRetryCount, setDetailRetryCount] = useState(0);
 
   const [layers, setLayers] = useState<DisasterLayersResponse | null>(null);
   const [layersError, setLayersError] = useState<string | null>(null);
+  const [layersRetrying, setLayersRetrying] = useState(false);
 
   const [statistics, setStatistics] = useState<DisasterStatisticsResponse | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
@@ -203,7 +205,7 @@ export default function DisasterDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [eventId, navigate, t]);
+  }, [eventId, navigate, t, detailRetryCount]);
 
   // FIRMS is a wildfire-only layer. Reset local state and remove stale URL
   // controls when the selected event is a flood, earthquake, or another type.
@@ -364,6 +366,48 @@ export default function DisasterDashboard() {
     }
   }
 
+  async function retryLayers() {
+    if (readyEventId == null) return;
+    setLayersRetrying(true);
+    setLayersError(null);
+    try {
+      const res = await fetchDisasterLayers(readyEventId);
+      setLayers(res);
+      setCheckedAnalyses(new Set(res.analyses.filter((analysis) => analysis.available).map((analysis) => analysis.model_id)));
+    } catch (err) {
+      setLayersError(errorMessage(err, t("disaster.detail.layersFailed")));
+    } finally {
+      setLayersRetrying(false);
+    }
+  }
+
+  async function retryStatistics() {
+    if (readyEventId == null) return;
+    setStatsLoading(true);
+    setStatsError(null);
+    try {
+      setStatistics(await fetchDisasterStatistics(readyEventId));
+    } catch (err) {
+      setStatsError(errorMessage(err, t("disaster.detail.statsFailed")));
+    } finally {
+      setStatsLoading(false);
+    }
+  }
+
+  async function retryHotspots() {
+    if (readyEventId == null) return;
+    setHotspotsLoading(true);
+    setHotspotsError(null);
+    try {
+      const res = await fetchDisasterHotspots(readyEventId);
+      setHotspots(res.hotspots ?? []);
+    } catch (err) {
+      setHotspotsError(errorMessage(err, t("disaster.detail.hotspotsFailed")));
+    } finally {
+      setHotspotsLoading(false);
+    }
+  }
+
   if (detailLoading) {
     return (
       <div className="container-fluid py-4">
@@ -382,8 +426,9 @@ export default function DisasterDashboard() {
   if (detailError || !detail) {
     return (
       <div className="container-fluid py-4">
-        <div className="alert alert-danger py-2">
-          {detailError || t("disaster.detail.notFound")}
+        <div className="alert alert-danger py-2 d-flex align-items-center justify-content-between gap-2" role="alert">
+          <span>{detailError || t("disaster.detail.notFound")}</span>
+          {detailError && <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" onClick={() => setDetailRetryCount((count) => count + 1)}><i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />{t("admin.retry")}</button>}
         </div>
         <Link to="/pemetaan-bencana" className="btn btn-sm btn-outline-secondary">
           <i className="bi bi-arrow-left" /> {t("disaster.detail.backToList")}
@@ -466,7 +511,7 @@ export default function DisasterDashboard() {
         </div>
       </section>
 
-      {layersError && <div className="alert alert-warning py-2 mb-3">{layersError}</div>}
+      {layersError && <div className="alert alert-warning py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{layersError}</span><button type="button" className="btn btn-sm btn-outline-warning text-nowrap" disabled={layersRetrying} onClick={() => void retryLayers()}><i className={`bi ${layersRetrying ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button></div>}
       {analyses.some((entry) => !entry.available) && (
         <div className="disaster-unavailable-summary mb-3">
           <i className="bi bi-info-circle" aria-hidden="true" />
@@ -519,7 +564,7 @@ export default function DisasterDashboard() {
             <FirmsHotspotPanel aoi={aoi} onChange={setFirmsLayer} onZoom={handleFirmsZoom} />
           )}
           {hotspotsLoading && <div className="text-muted small mb-3">{t("disaster.detail.hotspotsLoading")}</div>}
-          {hotspotsError && <div className="alert alert-warning py-2 mb-3">{hotspotsError}</div>}
+          {hotspotsError && <div className="alert alert-warning py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{hotspotsError}</span><button type="button" className="btn btn-sm btn-outline-warning text-nowrap" onClick={() => void retryHotspots()}><i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />{t("admin.retry")}</button></div>}
         </aside>
 
         {/* Imagery and analysis outputs use the same comparison viewer. */}
@@ -568,7 +613,7 @@ export default function DisasterDashboard() {
           {t("disaster.detail.statsLoading")}
         </div>
       ) : statsError ? (
-        <div className="alert alert-warning py-2">{statsError}</div>
+        <div className="alert alert-warning py-2 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{statsError}</span><button type="button" className="btn btn-sm btn-outline-warning text-nowrap" onClick={() => void retryStatistics()}><i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />{t("admin.retry")}</button></div>
       ) : statistics ? (
         <>
           {statistics.event && (
@@ -650,9 +695,9 @@ export default function DisasterDashboard() {
                 <i className="bi bi-triangle-fill" /> {t("disaster.detail.demSlope")}
               </button>
             </div>
-            <SourceStatusPanel loading={sourcesLoading} error={sourcesError} sources={sources} />
-            <BmkgAlerts loading={alertsLoading} error={alertsError} alerts={alerts} />
-            <DemSlopeControls loading={demLoading} error={demError} result={demResult} />
+            <SourceStatusPanel loading={sourcesLoading} error={sourcesError} sources={sources} onRetry={() => void handleLoadSources()} />
+            <BmkgAlerts loading={alertsLoading} error={alertsError} alerts={alerts} onRetry={() => void handleLoadBmkg()} />
+            <DemSlopeControls loading={demLoading} error={demError} result={demResult} onRetry={() => void handleLoadDem()} />
           </div>
         )}
       </div>

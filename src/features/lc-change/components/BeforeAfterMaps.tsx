@@ -80,6 +80,7 @@ interface Props {
   changeMapData: LcChangeMapResponse | null;
   changeMapLoading: boolean;
   changeMapError: string | null;
+  onRetryChangeMap?: () => void;
   startMonth?: number;
   endMonth?: number;
   startDateA?: string;
@@ -105,6 +106,7 @@ export default function BeforeAfterMaps({
   changeMapData,
   changeMapLoading,
   changeMapError,
+  onRetryChangeMap,
   startMonth = 1,
   endMonth = 12,
   startDateA,
@@ -230,8 +232,9 @@ export default function BeforeAfterMaps({
         </div>
       )}
       {changeMapError && (
-        <div className="alert alert-warning py-2 mb-2" style={{ fontSize: ".82rem" }}>
-          {changeMapError}
+        <div className="alert alert-warning py-2 mb-2 d-flex align-items-center justify-content-between gap-2" style={{ fontSize: ".82rem" }} role="alert">
+          <span>{changeMapError}</span>
+          {onRetryChangeMap && <button type="button" className="btn btn-sm btn-outline-warning text-nowrap" disabled={changeMapLoading} onClick={onRetryChangeMap}><i className={`bi ${changeMapLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button>}
         </div>
       )}
       {(inspectLoading || inspectError || inspectResults.length > 0) && (
