@@ -1237,3 +1237,14 @@
     display: none;
   }
 }
+
+/* Notice that a place name is sent to the external geocoder (finding R-6). */
+.sgc-external-note {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--sgc-muted, #5f6b7a);
+  opacity: 0.9;
+}
+#sgc-external-search-note {
+  padding: 4px 12px 0;
+}

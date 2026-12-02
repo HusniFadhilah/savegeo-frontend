@@ -1,6 +1,7 @@
 import { useI18nStore } from "@/hooks/useI18nStore";
 import { useEffect, useRef, useState } from "react";
 import { searchLocations, type LocationSearchResult } from "@/services/analysisService";
+import { SEARCH_BOX_DISCLOSURE } from "@/lib/externalSearchDisclosure";
 import { useBilingualCopy } from "@/hooks/useBilingualCopy";
 
 interface Props {
@@ -126,10 +127,7 @@ export default function AsyncLocationSelect({ onSelect, placeholder, selectedLab
       {open && (
         <div className="sg-ssel-dropdown">
           <div className="sg-ssel-empty sg-ssel-disclosure" role="note">
-            {c(
-              "Nama tempat yang Anda ketik dikirim ke Nominatim (OpenStreetMap) untuk pencarian. Titik hasil pencarian dipakai untuk menampilkan lokasi di peta.",
-              "The place name you enter is sent to Nominatim (OpenStreetMap) for search. The returned point is used to show the location on the map.",
-            )}
+            {c(SEARCH_BOX_DISCLOSURE.id, SEARCH_BOX_DISCLOSURE.en)}
           </div>
           {query.trim().length < 3 && <div className="sg-ssel-empty">{t("location.minimum")}</div>}
           {query.trim().length >= 3 && loading && <div className="sg-ssel-empty">{t("location.loading")}</div>}
