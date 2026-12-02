@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { bilingualCopy } from "@/hooks/useBilingualCopy";
+import { ACTION_DISCLOSURE, PLACE_LOOKUP_ACTIONS } from "@/lib/externalSearchDisclosure";
 import type { ChatAction } from "../types";
 
 /**
@@ -7,7 +8,7 @@ import type { ChatAction } from "../types";
  * and "steps executed" history cards. Ported 1:1 from savegeo-chatbot.js
  * `actionLabel()`, rendered as JSX instead of an HTML string.
  */
-export function actionLabel(action: ChatAction): ReactNode {
+function baseActionLabel(action: ChatAction): ReactNode {
   if (action.action) {
     const params = action.parameters ?? {};
     const names: Record<string, [string, string]> = {
@@ -139,4 +140,26 @@ export function actionLabel(action: ChatAction): ReactNode {
     default:
       return action.type;
   }
+}
+
+/** True when running the action sends a place name to the external geocoder. */
+export function looksUpPlaceName(action: ChatAction): boolean {
+  const kind = action.action ?? action.type ?? "";
+  if (!PLACE_LOOKUP_ACTIONS.has(kind)) return false;
+  const query = action.query ?? action.parameters?.query;
+  return typeof query === "string" && query.trim().length > 0;
+}
+
+export function actionLabel(action: ChatAction): ReactNode {
+  return (
+    <>
+      {baseActionLabel(action)}
+      {looksUpPlaceName(action) && (
+        <small className="d-block sgc-external-note" data-testid="external-search-note">
+          <i className="bi bi-info-circle me-1" aria-hidden="true" />
+          {bilingualCopy(ACTION_DISCLOSURE.id, ACTION_DISCLOSURE.en)}
+        </small>
+      )}
+    </>
+  );
 }

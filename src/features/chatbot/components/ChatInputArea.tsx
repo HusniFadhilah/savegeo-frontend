@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import { CHAT_DISCLOSURE } from "@/lib/externalSearchDisclosure";
 import type { PendingFileAttachment } from "../types";
 
 interface Props {
@@ -94,6 +95,10 @@ export default function ChatInputArea({
           </div>
         </div>
       )}
+      <div id="sgc-external-search-note" role="note" className="sgc-external-note">
+        <i className="bi bi-info-circle me-1" aria-hidden="true" />
+        {c(CHAT_DISCLOSURE.id, CHAT_DISCLOSURE.en)}
+      </div>
       <div id="sgc-input-area">
         <button type="button" id="sgc-camera" title={c("Ambil tangkapan layar peta", "Take a map screenshot")} disabled={cameraBusy} onClick={onCameraClick}>
           <i className={`bi ${cameraBusy ? "bi-arrow-repeat sgc-spin" : "bi-camera"}`} />
