@@ -1,8 +1,8 @@
 import { useBilingualCopy } from "@/hooks/useBilingualCopy";
 import { useEffect, useRef, useState } from "react";
 import { fetchProvinces, fetchCities, fetchDistricts } from "@/services/analysisService";
-import { runAnalysisJob } from "@/services/analysisJobs";
-import { apiClient } from "@/services/apiClient";
+import { retryAnalysisJob, runAnalysisJob } from "@/services/analysisJobs";
+import { apiClient, ApiError } from "@/services/apiClient";
 import { env } from "@/config/env";
 import { useI18nStore } from "@/hooks/useI18nStore";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -33,6 +33,17 @@ const carbonStatusLabel: Record<string, string> = {
   period_model: "model periode",
   period_extrapolation: "ekstrapolasi periode",
 };
+function retryableJobId(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || (error.status > 0 && error.status < 500 && ![408, 425, 429].includes(error.status))) return undefined;
+  if (!error.payload || typeof error.payload !== "object") return undefined;
+  const id = (error.payload as { job_id?: unknown }).job_id;
+  return typeof id === "string" ? id : undefined;
+}
+function isRetryableError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return error.status === 0 || error.status >= 500 || [408, 425, 429].includes(error.status);
+}
+
 const formatRankingValue = (value: number | null | undefined, compact: boolean, unit: "%" | "ha" | "Mg C/ha") => {
   if (value == null) return "—";
   const formatted = new Intl.NumberFormat(
@@ -84,6 +95,7 @@ export default function GreenRankingsPanel({
   const [compactNumbers, setCompactNumbers] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedJob, setFailedJob] = useState<{ jobId?: string; fresh: boolean; cursor: GreenRankingResult | null } | null>(null);
   const [snapshotUnavailable, setSnapshotUnavailable] = useState(false);
   const keepRunning = useRef(false);
   const scopeRef = useRef("");
@@ -175,6 +187,7 @@ export default function GreenRankingsPanel({
     let active = true;
     setResult(null);
     setError(null);
+    setFailedJob(null);
     setSnapshotUnavailable(false);
     const saved = localStorage.getItem(storageKey);
     const params = new URLSearchParams({
@@ -248,6 +261,7 @@ export default function GreenRankingsPanel({
   async function run(fresh = false) {
     setBusy(true);
     setError(null);
+    setFailedJob(null);
     setSnapshotUnavailable(false);
     keepRunning.current = true;
     let next = fresh ? null : result;
@@ -278,12 +292,69 @@ export default function GreenRankingsPanel({
       if (next?.done) setHistoryRefreshToken((value) => value + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Peringkat gagal dihitung.");
+      const jobId = retryableJobId(reason);
+      if (jobId || isRetryableError(reason)) setFailedJob({ jobId, fresh, cursor: next });
     } finally {
       setBusy(false);
       keepRunning.current = false;
     }
     return Boolean(next?.statistics.processed);
   }
+
+  async function retryFailedChunk() {
+    if (!failedJob || busy) return;
+    const pending = failedJob;
+    setBusy(true);
+    setError(null);
+    keepRunning.current = true;
+    let next = pending.cursor;
+    const accept = (value: GreenRankingResult) => {
+      next = value;
+      localStorage.setItem(storageKey, value.run_id);
+      if (!mounted.current || scopeRef.current !== storageKey) return;
+      setResult(value);
+      onResult(value);
+    };
+    const requestChunk = (cursor: GreenRankingResult | null) => runAnalysisJob<GreenRankingResult>(
+      "carbon",
+      {
+        extension: "green_rankings",
+        year,
+        start_month: rankingStartMonth,
+        end_month: rankingEndMonth,
+        aoi: { west: 94, south: -12, east: 142, north: 8 },
+        extension_settings: {
+          ...filters,
+          run_id: cursor?.run_id,
+          cursor: cursor?.cursor,
+          force_refresh: pending.fresh,
+        },
+      },
+      { timeoutMs: 1800000 },
+    );
+    try {
+      accept(pending.jobId
+        ? await retryAnalysisJob<GreenRankingResult>(pending.jobId, { timeoutMs: 1800000 })
+        : await requestChunk(pending.cursor));
+      if (!mounted.current || scopeRef.current !== storageKey) return;
+      do {
+        if (!next || !keepRunning.current || next.done || !mounted.current || scopeRef.current !== storageKey) break;
+        const value = await requestChunk(next);
+        accept(value);
+        if (!mounted.current || scopeRef.current !== storageKey) break;
+      } while (next && !next.done && keepRunning.current);
+      if (next?.done) setHistoryRefreshToken((value) => value + 1);
+      setFailedJob(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Peringkat gagal dihitung.");
+      const jobId = retryableJobId(reason);
+      if (jobId || isRetryableError(reason)) setFailedJob({ ...pending, jobId: jobId || pending.jobId, cursor: next });
+    } finally {
+      setBusy(false);
+      keepRunning.current = false;
+    }
+  }
+
   const runner = useRef(run);
   runner.current = run;
   useEffect(() => {
@@ -601,7 +672,21 @@ export default function GreenRankingsPanel({
       )}
       {error && (
         <div className="alert alert-warning mt-3" role="alert">
-          {error}
+          <div className="d-flex align-items-center justify-content-between gap-2">
+            <span className="min-w-0">{error}</span>
+            {failedJob && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-warning flex-shrink-0"
+                onClick={() => void retryFailedChunk()}
+                disabled={busy}
+                aria-label={c("Coba lagi", "Retry")}
+                title={c("Lanjutkan bagian peringkat yang gagal", "Resume the failed ranking step")}
+              >
+                <i className={`bi ${busy ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"}`} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
       )}
       {result && (

@@ -47,25 +47,42 @@ import type {
   CarbonModelListItem,
   CarbonPoolResults,
   CarbonPoolKey,
+  CarbonResult,
   CarbonVisualizationStretch,
   CarbonDeltaResponse,
   AnalysisProcessingTimes,
 } from "@/features/carbon/types";
-import type { VegetationParams, VegetationTimeSeriesResponse } from "@/features/vegetation/types";
-import type { LandCoverParams } from "@/features/landcover/types";
+import type { VegetationParams, VegetationResult, VegetationTimeSeriesResponse } from "@/features/vegetation/types";
+import type { LandCoverParams, LandCoverResult } from "@/features/landcover/types";
 import { parseCarbonQuery, serializeCarbonQuery } from "./lib/carbonQueryState";
 import { registerUiCommands, type UiCommandOutcome } from "@/features/chatbot/uiCommandBus";
 import { useChatContextStore } from "@/features/chatbot/chatContextStore";
 import type { AnalysisResultsBundle, ReportContext } from "@/features/reports/export";
 import { useAnalysisJobStore } from "@/services/analysisJobStore";
+import { retryAnalysisJob } from "@/services/analysisJobs";
 
 type CarbonPartial = Omit<CarbonParams, "year">;
 
 function analysisJobIdFromError(error: unknown): string | undefined {
   if (!(error instanceof ApiError) || !error.payload || typeof error.payload !== "object") return undefined;
+  if (error.status > 0 && error.status < 500 && ![408, 425, 429].includes(error.status)) return undefined;
   const jobId = (error.payload as { job_id?: unknown }).job_id;
   return typeof jobId === "string" ? jobId : undefined;
 }
+
+function canRetryAnalysisError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return error.status === 0 || error.status >= 500 || [408, 425, 429].includes(error.status);
+}
+
+type AnalysisFailure = {
+  key: string;
+  label: string;
+  message: string;
+  jobId?: string;
+  poolKey?: CarbonPoolKey;
+  retryRequest?: () => Promise<unknown>;
+};
 
 const VEGETATION_SERIES_BANDS = [
   { code: "B2", label: "Blue" },
@@ -352,12 +369,8 @@ export default function CarbonModule() {
   const extraAnalysisRun = useRef<(() => Promise<boolean>) | null>(null);
   const registerExtraRun = useCallback((run: (() => Promise<boolean>) | null) => { extraAnalysisRun.current = run; }, []);
   const [runError, setRunError] = useState<string | null>(null);
-  const [poolFailures, setPoolFailures] = useState<Array<{
-    key: CarbonPoolKey;
-    label: string;
-    message: string;
-    jobId?: string;
-  }>>([]);
+  const [poolFailures, setPoolFailures] = useState<AnalysisFailure[]>([]);
+  const [retryingJobIds, setRetryingJobIds] = useState<Set<string>>(() => new Set());
   const [results, setResults] = useState<AnalysisResultsBundle>({});
   const carbonPoolRequestArgs = useRef<Partial<Record<CarbonPoolKey, AnalyzeCarbonArgs>>>({});
   const primaryCarbonRequestArgs = useRef<AnalyzeCarbonArgs | null>(null);
@@ -378,6 +391,7 @@ export default function CarbonModule() {
 
   useEffect(() => {
     setResults({});
+    setPoolFailures([]);
     carbonPoolRequestArgs.current = {};
     primaryCarbonRequestArgs.current = null;
     setDeltaResult(null);
@@ -400,6 +414,7 @@ export default function CarbonModule() {
     setDeltaResult(null);
     setVegTsResult(null);
     setRunError(null);
+    setPoolFailures([]);
     if (nextType === "vegetation" || nextType === "bluecarbon" || nextType === "green_rankings" || nextType === "productivity") {
       setDirectLoadEnabled(false);
       setCarbonPartial((previous) => ({ ...previous, referenceOnly: false, loadOnly: false }));
@@ -439,29 +454,37 @@ export default function CarbonModule() {
     setRunError(null);
     setResults({});
     showLoading(t("carbon.loading.deltaTitle"), `${deltaStartYear} - ${deltaEndYear}`);
+    const deltaRequest = {
+      aoi: aoiPayload,
+      startYear: deltaStartYear,
+      endYear: deltaEndYear,
+      interval: deltaInterval,
+      startMonth: carbonParams.startMonth,
+      endMonth: carbonParams.endMonth,
+      cloudThreshold: carbonParams.cloudThreshold,
+      modelName: carbonParams.modelName,
+      cloudMaskTechnique: carbonParams.cloudMaskTechnique,
+      includeTiles: deltaIncludeTiles,
+      visMin,
+      visMax,
+      visPalette,
+    };
     let outcome: UiCommandOutcome;
     try {
-      const res = await analyzeCarbonDelta({
-        aoi: aoiPayload,
-        startYear: deltaStartYear,
-        endYear: deltaEndYear,
-        interval: deltaInterval,
-        startMonth: carbonParams.startMonth,
-        endMonth: carbonParams.endMonth,
-        cloudThreshold: carbonParams.cloudThreshold,
-        modelName: carbonParams.modelName,
-        cloudMaskTechnique: carbonParams.cloudMaskTechnique,
-        includeTiles: deltaIncludeTiles,
-        visMin,
-        visMax,
-        visPalette,
-      });
+      const res = await analyzeCarbonDelta(deltaRequest);
       setDeltaResult(res);
       outcome = { hasResult: true, error: null };
       setMapKey((k) => k + 1);
     } catch (err) {
       const error = err instanceof ApiError ? err.message : t("carbon.err.deltaFailed");
       setDeltaError(error);
+      setPoolFailures([{
+        key: "carbon-delta",
+        label: c("Perubahan stok karbon", "Carbon stock change"),
+        message: error,
+        jobId: analysisJobIdFromError(err),
+        retryRequest: canRetryAnalysisError(err) ? () => analyzeCarbonDelta(deltaRequest) : undefined,
+      }]);
       outcome = { hasResult: false, error };
       setDeltaResult(null);
     } finally {
@@ -497,24 +520,32 @@ export default function CarbonModule() {
     setRunError(null);
     setResults({});
     showLoading(t("carbon.loading.vegTsTitle"), `${[...vegTsIndices, ...selectedBands].join(", ")} - ${year}`);
+    const vegetationSeriesRequest = {
+      aoi: aoiPayload,
+      year,
+      indices: vegTsIndices,
+      bands: selectedBands,
+      startMonth: vegParams.startMonth,
+      endMonth: vegParams.endMonth,
+      cloudThreshold: vegParams.cloudThreshold,
+      satellite: vegParams.satellite,
+      cloudMaskTechnique: vegParams.cloudMaskTechnique,
+    };
     let outcome: UiCommandOutcome;
     try {
-      const res = await analyzeVegetationTimeSeries({
-        aoi: aoiPayload,
-        year,
-        indices: vegTsIndices,
-        bands: selectedBands,
-        startMonth: vegParams.startMonth,
-        endMonth: vegParams.endMonth,
-        cloudThreshold: vegParams.cloudThreshold,
-        satellite: vegParams.satellite,
-        cloudMaskTechnique: vegParams.cloudMaskTechnique,
-      });
+      const res = await analyzeVegetationTimeSeries(vegetationSeriesRequest);
       setVegTsResult(res);
       outcome = { hasResult: true, error: null };
     } catch (err) {
       const error = err instanceof ApiError ? err.message : t("carbon.err.vegTsFailed");
       setVegTsError(error);
+      setPoolFailures([{
+        key: "vegetation-series",
+        label: c("Deret waktu indeks vegetasi", "Vegetation index time series"),
+        message: error,
+        jobId: analysisJobIdFromError(err),
+        retryRequest: canRetryAnalysisError(err) ? () => analyzeVegetationTimeSeries(vegetationSeriesRequest) : undefined,
+      }]);
       outcome = { hasResult: false, error };
       setVegTsResult(null);
     } finally {
@@ -559,6 +590,56 @@ export default function CarbonModule() {
     }));
   }
 
+  async function retryFailedAnalysis(failure: AnalysisFailure) {
+    if ((!failure.jobId && !failure.retryRequest) || (failure.jobId && retryingJobIds.has(failure.jobId))) return;
+    const retryKey = failure.jobId || failure.key;
+    setRetryingJobIds((current) => new Set(current).add(retryKey));
+    try {
+      const value = failure.jobId
+        ? await retryAnalysisJob<unknown>(failure.jobId, { timeoutMs: 30 * 60_000 })
+        : await failure.retryRequest!();
+      if (failure.poolKey) {
+        setResults((current) => ({
+          ...current,
+          carbonPools: { ...(current.carbonPools ?? {}), [failure.poolKey!]: value as CarbonResult },
+        }));
+      } else if (failure.key === "carbon-primary") {
+        setResults((current) => ({ ...current, carbon: value as CarbonResult }));
+      } else if (failure.key === "vegetation") {
+        setResults((current) => ({ ...current, vegetation: value as VegetationResult }));
+      } else if (failure.key === "landcover") {
+        setResults((current) => ({ ...current, landcover: value as LandCoverResult }));
+      } else if (failure.key === "carbon-delta") {
+        setDeltaResult(value as CarbonDeltaResponse);
+        setDeltaError(null);
+      } else if (failure.key === "vegetation-series") {
+        setVegTsResult(value as VegetationTimeSeriesResponse);
+        setVegTsError(null);
+      }
+      setMapKey((current) => current + 1);
+      setRunError(null);
+      setPoolFailures((current) => current.filter((item) => item.key !== failure.key || item.jobId !== failure.jobId));
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : error instanceof Error ? error.message : c("Percobaan ulang gagal.", "Retry failed.");
+      setPoolFailures((current) => current.map((item) =>
+        item.key === failure.key && item.jobId === failure.jobId
+          ? {
+              ...item,
+              message,
+              jobId: analysisJobIdFromError(error) ?? (canRetryAnalysisError(error) ? item.jobId : undefined),
+              retryRequest: canRetryAnalysisError(error) ? item.retryRequest : undefined,
+            }
+          : item,
+      ));
+    } finally {
+      setRetryingJobIds((current) => {
+        const next = new Set(current);
+        next.delete(retryKey);
+        return next;
+      });
+    }
+  }
+
   async function handleRunBasicCarbon(): Promise<UiCommandOutcome> {
     if (!aoi) {
       const error = t("carbon.err.selectAoi");
@@ -581,11 +662,12 @@ export default function CarbonModule() {
     setDeltaResult(null);
     setVegTsResult(null);
     setResults({});
+    setPoolFailures([]);
     carbonPoolRequestArgs.current = {};
     primaryCarbonRequestArgs.current = null;
     showLoading(t("carbon.loading.runningTitle"), t("carbon.basic.preparing"));
     const poolResults: CarbonPoolResults = {};
-    const errors: Array<{ key: CarbonPoolKey; label: string; message: string; jobId?: string }> = [];
+    const errors: AnalysisFailure[] = [];
     const startedAt = Date.now();
     try {
       const plan = await buildBasicCarbonPlan(carbonParams.year, aoiPayload);
@@ -632,6 +714,12 @@ export default function CarbonModule() {
             label: poolLabel,
             message: err instanceof ApiError ? err.message : t("carbon.err.networkError"),
             jobId: analysisJobIdFromError(err),
+            poolKey: target.key,
+            retryRequest: canRetryAnalysisError(err) ? () => {
+              const retryArgs = carbonPoolRequestArgs.current[target.key];
+              if (!retryArgs) throw new Error("Parameter pool tidak tersedia. Jalankan analisis pool ini kembali.");
+              return analyzeCarbon(retryArgs);
+            } : undefined,
           });
         } finally {
           completedPools += 1;
@@ -769,6 +857,7 @@ export default function CarbonModule() {
     const newResults: AnalysisResultsBundle = {};
     const times: AnalysisProcessingTimes = {};
     const errors: string[] = [];
+    const failedJobs: AnalysisFailure[] = [];
     const totalStart = Date.now();
 
     const runVeg = analysisType === "vegetation" || analysisType === "combined";
@@ -783,7 +872,15 @@ export default function CarbonModule() {
       try {
         newResults.vegetation = await analyzeVegetation(aoiPayload, year, vegParams);
       } catch (err) {
-        errors.push(`${t("carbon.err.vegFailed")}: ${err instanceof ApiError ? err.message : t("carbon.err.networkError")}`);
+        const message = err instanceof ApiError ? err.message : t("carbon.err.networkError");
+        errors.push(`${t("carbon.err.vegFailed")}: ${message}`);
+        failedJobs.push({
+          key: "vegetation",
+          label: c("Indeks vegetasi", "Vegetation index"),
+          message,
+          jobId: analysisJobIdFromError(err),
+          retryRequest: canRetryAnalysisError(err) ? () => analyzeVegetation(aoiPayload, year, vegParams) : undefined,
+        });
       }
       times.vegetation = ((Date.now() - t0) / 1000).toFixed(2);
     }
@@ -794,7 +891,15 @@ export default function CarbonModule() {
       try {
         newResults.landcover = await analyzeLandCover(aoiPayload, year, lcParams);
       } catch (err) {
-        errors.push(`${t("carbon.err.lcFailed")}: ${err instanceof ApiError ? err.message : t("carbon.err.networkError")}`);
+        const message = err instanceof ApiError ? err.message : t("carbon.err.networkError");
+        errors.push(`${t("carbon.err.lcFailed")}: ${message}`);
+        failedJobs.push({
+          key: "landcover",
+          label: c("Tutupan lahan", "Land cover"),
+          message,
+          jobId: analysisJobIdFromError(err),
+          retryRequest: canRetryAnalysisError(err) ? () => analyzeLandCover(aoiPayload, year, lcParams) : undefined,
+        });
       }
       times.landcover = ((Date.now() - t0) / 1000).toFixed(2);
     }
@@ -835,14 +940,53 @@ export default function CarbonModule() {
             carbonPoolRequestArgs.current[pool] = request;
             const result = await analyzeCarbon(request);
             return { pool, result };
-          } catch (err) { errors.push(`${pool}: ${err instanceof Error ? err.message : "Estimasi gagal"}`); return null; }
+          } catch (err) {
+            const message = err instanceof Error ? err.message : "Estimasi gagal";
+            errors.push(`${pool}: ${message}`);
+            failedJobs.push({
+              key: pool,
+              poolKey: pool,
+              label: pool === "litter" ? t("carbon.basic.litter") : t("carbon.basic.deadwood"),
+              message,
+              jobId: analysisJobIdFromError(err),
+              retryRequest: canRetryAnalysisError(err) ? () => {
+                const retryArgs = carbonPoolRequestArgs.current[pool];
+                if (!retryArgs) throw new Error("Parameter pool tidak tersedia. Jalankan analisis pool ini kembali.");
+                return analyzeCarbon(retryArgs);
+              } : undefined,
+            });
+            return null;
+          }
         }));
         const [primaryResult, additional] = await Promise.allSettled([primary, detritus]);
         if (primaryResult.status === "fulfilled") newResults.carbon = primaryResult.value;
-        else errors.push(primaryResult.reason instanceof Error ? primaryResult.reason.message : "Estimasi pool utama gagal.");
+        else {
+          const reason = primaryResult.reason;
+          const message = reason instanceof Error ? reason.message : "Estimasi pool utama gagal.";
+          errors.push(message);
+          failedJobs.push({
+            key: "carbon-primary",
+            label: c("Stok karbon", "Carbon stock"),
+            message,
+            jobId: analysisJobIdFromError(reason),
+            retryRequest: canRetryAnalysisError(reason) && primaryCarbonRequestArgs.current
+              ? () => analyzeCarbon(primaryCarbonRequestArgs.current!)
+              : undefined,
+          });
+        }
         if (additional.status === "fulfilled") newResults.carbonPools = Object.fromEntries(additional.value.filter((item) => item != null).map((item) => [item.pool, item.result]));
       } catch (err) {
-        errors.push(`${t("carbon.err.carbonFailed")}: ${err instanceof ApiError ? err.message : t("carbon.err.networkError")}`);
+        const message = err instanceof ApiError ? err.message : t("carbon.err.networkError");
+        errors.push(`${t("carbon.err.carbonFailed")}: ${message}`);
+        failedJobs.push({
+          key: "carbon-primary",
+          label: c("Stok karbon", "Carbon stock"),
+          message,
+          jobId: analysisJobIdFromError(err),
+          retryRequest: canRetryAnalysisError(err) && primaryCarbonRequestArgs.current
+            ? () => analyzeCarbon(primaryCarbonRequestArgs.current!)
+            : undefined,
+        });
       }
       times.carbon = ((Date.now() - t0) / 1000).toFixed(2);
     }
@@ -851,6 +995,7 @@ export default function CarbonModule() {
     hideLoading();
     setRunning(false);
     setResults(newResults);
+    setPoolFailures(failedJobs);
     setProcessingTimes(times);
     setMapKey((k) => k + 1);
     captureReportJobs();
@@ -1416,21 +1561,34 @@ export default function CarbonModule() {
               <div className="flex-grow-1 min-w-0">
                 <div className="fw-semibold">
                   {poolFailures.length
-                    ? Object.keys(results.carbonPools ?? {}).length
-                      ? c("Sebagian pool karbon belum berhasil dihitung.", "Some carbon pools could not be calculated.")
-                      : c("Estimasi semua pool karbon gagal diproses.", "Carbon pool estimation failed.")
+                    ? Object.keys(results).length
+                      ? c("Sebagian analisis belum berhasil.", "Some analyses did not complete.")
+                      : c("Analisis belum berhasil.", "The analysis did not complete.")
                     : c("Analisis belum berhasil.", "The analysis did not complete.")}
                 </div>
                 {!poolFailures.length && <div className="mt-1">{runError}</div>}
                 {poolFailures.length > 0 && (
                   <>
-                    <div className="small mt-1">{c("Rincian kegagalan per pool:", "Failures by pool:")}</div>
+                    <div className="small mt-1">{c("Rincian kegagalan:", "Failure details:")}</div>
                     <ul className="list-unstyled d-grid gap-2 mt-2 mb-0">
                       {poolFailures.map((failure) => (
                         <li key={`${failure.key}-${failure.jobId ?? failure.message}`} className="rounded border border-danger-subtle bg-white px-3 py-2">
-                          <div className="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+                          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
                             <strong>{failure.label}</strong>
-                            <span className="text-break">{failure.message}</span>
+                            <span className="text-break flex-grow-1">{failure.message}</span>
+                            {(failure.jobId || failure.retryRequest) && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-danger flex-shrink-0"
+                                onClick={() => void retryFailedAnalysis(failure)}
+                                disabled={retryingJobIds.has(failure.jobId || failure.key)}
+                                aria-busy={retryingJobIds.has(failure.jobId || failure.key)}
+                                aria-label={c("Coba lagi", "Retry")}
+                                title={c("Coba lagi hanya untuk bagian ini", "Retry only this part")}
+                              >
+                                <i className={`bi ${retryingJobIds.has(failure.jobId || failure.key) ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"}`} aria-hidden="true" />
+                              </button>
+                            )}
                           </div>
                           {failure.jobId && <small className="d-block text-muted mt-1">{c("ID pekerjaan:", "Job ID:")} {failure.jobId}</small>}
                         </li>
