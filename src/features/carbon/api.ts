@@ -218,6 +218,7 @@ export async function analyzeCarbon({
           vis_min: visMin,
           vis_max: visMax,
           vis_palette: visPalette,
+          auto_vis: true,
           auto_vis_mode: visualizationStretch,
         },
         {
