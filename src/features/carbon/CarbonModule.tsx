@@ -558,6 +558,15 @@ export default function CarbonModule() {
             visMax,
             visPalette,
             visualizationStretch: "p2_98",
+            ...(target.model?.metadata_json?.provider === "ibm_granite_hls" ? {
+              onProgress: (progress) => {
+                const fraction = Math.max(0, Math.min(100, progress.percent ?? 0)) / 100;
+                setLoadingProgress(
+                  Math.min(90, 40 + Math.round(((completedPools + fraction) / plan.length) * 50)),
+                  progress.message || poolLabel,
+                );
+              },
+            } : {}),
           };
           carbonPoolRequestArgs.current[target.key] = request;
           const result = await analyzeCarbon(request);
@@ -747,6 +756,12 @@ export default function CarbonModule() {
           visMax,
           visPalette,
           visualizationStretch: "p2_98",
+          ...(selectedModel?.metadata_json?.provider === "ibm_granite_hls" ? {
+            onProgress: (progress) => {
+              const fraction = Math.max(0, Math.min(100, progress.percent ?? 0)) / 100;
+              setLoadingProgress(75 + Math.min(20, Math.round(fraction * 20)), progress.message || t("carbon.loading.carbonProgress"));
+            },
+          } : {}),
         };
         primaryCarbonRequestArgs.current = primaryArgs;
         carbonPoolRequestArgs.current = {};

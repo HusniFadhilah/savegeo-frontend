@@ -1,5 +1,6 @@
 import { apiClient } from "@/services/apiClient";
 import { runAnalysisJob } from "@/services/analysisJobs";
+import type { AnalysisJobProgress } from "@/services/analysisJobStore";
 import { carbonJobAoi } from "./lib/carbonAoiPayload";
 import type { AoiPayload } from "./lib/geo";
 import { availableCarbonReferenceDatasets } from "./referenceDatasets";
@@ -122,6 +123,7 @@ export interface AnalyzeCarbonArgs {
   visMax: number;
   visPalette: string[];
   visualizationStretch?: CarbonVisualizationStretch;
+  onProgress?: (progress: AnalysisJobProgress) => void;
 }
 
 export interface CarbonSegmentationModelStatus {
@@ -188,6 +190,7 @@ export async function listCarbonCalibrationModels(): Promise<CarbonCalibrationOp
 // the backend is still legitimately working on.
 const CARBON_TIMEOUT_MS = 650_000; // ~11 min - aligned with production proxy timeout for long GEE analyses
 const CARBON_DELTA_TIMEOUT_MS = 900_000; // 15 min - repeats the single-year pipeline once per year in range
+const GRANITE_BATCH_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function analyzeCarbon({
   aoi,
@@ -197,6 +200,7 @@ export async function analyzeCarbon({
   visMax,
   visPalette,
   visualizationStretch = "p2_98",
+  onProgress,
 }: AnalyzeCarbonArgs): Promise<CarbonResult> {
   const meta = selectedModel?.metadata_json;
 
@@ -216,7 +220,11 @@ export async function analyzeCarbon({
           vis_palette: visPalette,
           auto_vis_mode: visualizationStretch,
         },
-        { timeoutMs: CARBON_TIMEOUT_MS },
+        {
+          timeoutMs: GRANITE_BATCH_TIMEOUT_MS,
+          pollIntervalMs: 10_000,
+          onProgress,
+        },
       );
     }
     const pad = (n: number) => String(n).padStart(2, "0");

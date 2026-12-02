@@ -1,4 +1,4 @@
-import { useAnalysisJobStore } from "./analysisJobStore";
+import { useAnalysisJobStore, type AnalysisJobProgress } from "./analysisJobStore";
 import { apiClient, ApiError } from "@/services/apiClient";
 
 type AnalysisJobStatus = "queued" | "running" | "succeeded" | "failed";
@@ -16,11 +16,13 @@ interface JobStatusResponse<T> {
   result?: T;
   error?: string;
   http_status?: number;
+  progress?: AnalysisJobProgress;
 }
 
 interface RunJobOptions {
   timeoutMs: number;
   pollIntervalMs?: number;
+  onProgress?: (progress: AnalysisJobProgress) => void;
 }
 
 const JOB_REQUEST_TIMEOUT_MS = 30_000;
@@ -66,7 +68,8 @@ export async function runAnalysisJob<T>(
     });
     useAnalysisJobStore
       .getState()
-      .update({ job_id: job.job_id, type, status: status.status, error: status.error });
+      .update({ job_id: job.job_id, type, status: status.status, error: status.error, progress: status.progress });
+    if (status.progress) options.onProgress?.(status.progress);
     if (status.status === "succeeded" && status.result !== undefined) return status.result;
     if (status.status === "failed") {
       throw new ApiError(status.error || "Analysis job failed", status.http_status || 500, status);
