@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GeoJSON, useMap } from "react-leaflet";
 import { nativeZoomForResolution } from "@/config/mapZoom";
 import MapView from "@/components/map/MapView";
@@ -20,6 +20,7 @@ import { isLandCoverDatasetEntry } from "@/features/landcover/types";
 import type { MapLegendEntry } from "@/types/map";
 import { useI18nStore } from "@/hooks/useI18nStore";
 import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import "./ResultsMapPanel.css";
 
 interface ResultTab {
   key: string;
@@ -347,6 +348,9 @@ export default function ResultsMapPanel({
   const [stretchMode, setStretchMode] = useState<CarbonVisualizationStretch>("p2_98");
   const [stretchBusy, setStretchBusy] = useState(false);
   const [stretchError, setStretchError] = useState("");
+  const stretchButtonRef = useRef<HTMLButtonElement | null>(null);
+  const stretchMenuRef = useRef<HTMLDivElement | null>(null);
+  const [stretchMenuPosition, setStretchMenuPosition] = useState({ top: 0, left: 8, width: 320 });
 
   useEffect(() => {
     setActiveKey(tabs[0]?.key ?? null);
@@ -413,6 +417,35 @@ export default function ResultsMapPanel({
   const compareTab = compareTabs.find((t) => t.key === compareKey) ?? null;
   const compareLegend = buildLegend(compareKey, results, visMin, visMax, visPalette, legendBins);
 
+  useEffect(() => {
+    if (!stretchMenuOpen) return;
+    const repositionMenu = () => {
+      const trigger = stretchButtonRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const viewportPadding = 8;
+      const width = Math.min(320, Math.max(1, window.innerWidth - viewportPadding * 2));
+      const left = Math.max(
+        viewportPadding,
+        Math.min(rect.right - width, window.innerWidth - width - viewportPadding),
+      );
+      const menuHeight = stretchMenuRef.current?.getBoundingClientRect().height ?? 0;
+      const below = rect.bottom + 8;
+      const above = rect.top - menuHeight - 8;
+      const top = below + menuHeight > window.innerHeight - viewportPadding && above >= viewportPadding
+        ? above
+        : below;
+      setStretchMenuPosition({ top, left, width });
+    };
+    repositionMenu();
+    window.addEventListener("resize", repositionMenu);
+    window.addEventListener("scroll", repositionMenu, true);
+    return () => {
+      window.removeEventListener("resize", repositionMenu);
+      window.removeEventListener("scroll", repositionMenu, true);
+    };
+  }, [stretchMenuOpen]);
+
   async function applyStretch(next: CarbonVisualizationStretch) {
     if (!stretchTarget || !onCarbonVisualizationChange || next === stretchMode || stretchBusy) return;
     setStretchBusy(true);
@@ -467,8 +500,9 @@ export default function ResultsMapPanel({
               </button>
             )}
             {canAdjustStretch && (
-              <div className={`dropdown ${stretchMenuOpen ? "show" : ""}`}>
+              <div className={`dropdown carbon-stretch-dropdown ${stretchMenuOpen ? "show" : ""}`}>
                 <button
+                  ref={stretchButtonRef}
                   type="button"
                   className="btn btn-sm btn-outline-secondary flex-shrink-0"
                   title={c("Atur kontras warna berdasarkan distribusi raster", "Adjust color contrast to the raster distribution")}
@@ -480,8 +514,9 @@ export default function ResultsMapPanel({
                   <i className={`bi ${stretchBusy ? "bi-arrow-repeat" : "bi-sliders"}`} aria-hidden="true" />
                 </button>
                 <div
-                  className={`dropdown-menu dropdown-menu-end p-3 ${stretchMenuOpen ? "show" : ""}`}
-                  style={{ minWidth: 270 }}
+                  ref={stretchMenuRef}
+                  className={`dropdown-menu carbon-stretch-menu p-3 ${stretchMenuOpen ? "show" : ""}`}
+                  style={{ top: stretchMenuPosition.top, left: stretchMenuPosition.left, width: stretchMenuPosition.width }}
                 >
                   <label className="form-label small fw-semibold mb-1" htmlFor="carbon-map-stretch">
                     {c("Rentang nilai raster", "Raster value range")}

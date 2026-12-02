@@ -80,6 +80,46 @@ const VEGETATION_SERIES_BANDS = [
   { code: "B12", label: "SWIR 2" },
 ];
 
+function restyleGraniteResult(
+  result: AnalysisResultsBundle["carbon"],
+  stretch: CarbonVisualizationStretch,
+  request: AnalyzeCarbonArgs,
+) {
+  const tileUrlValue = result?.carbon_estimated?.tile_url;
+  if (!result || !tileUrlValue) return result;
+  const layer = result.carbon_estimated;
+  const stats = layer.statistics;
+  const percentiles = stats?.percentiles;
+  const finite = (value: number | undefined | null): value is number => typeof value === "number" && Number.isFinite(value);
+  const fallbackMin = finite(layer.vis_params?.min) ? layer.vis_params.min : finite(stats?.min) ? stats.min : request.visMin;
+  const fallbackMax = finite(layer.vis_params?.max) ? layer.vis_params.max : finite(stats?.max) ? stats.max : request.visMax;
+  const bounds = stretch === "admin"
+    ? [request.visMin, request.visMax]
+    : stretch === "min_max"
+      ? [stats?.min, stats?.max]
+      : stretch === "p5_95"
+        ? [percentiles?.p5, percentiles?.p95]
+        : [percentiles?.p2, percentiles?.p98];
+  const min = finite(bounds[0]) ? bounds[0] : fallbackMin;
+  const requestedMax = finite(bounds[1]) ? bounds[1] : fallbackMax;
+  const max = requestedMax > min ? requestedMax : min + 1;
+  const palette = layer.vis_params?.palette?.length ? layer.vis_params.palette : request.visPalette;
+  const [tilePath, rawQuery = ""] = tileUrlValue.split("?", 2);
+  const tileQuery = new URLSearchParams(rawQuery);
+  tileQuery.set("min", String(min));
+  tileQuery.set("max", String(max));
+  if (palette.length) tileQuery.set("palette", palette.join(","));
+  return {
+    ...result,
+    carbon_estimated: {
+      ...layer,
+      tile_url: `${tilePath}?${tileQuery.toString()}`,
+      vis_params: { ...layer.vis_params, min, max, palette },
+    },
+    model_info: { ...result.model_info, visualization_mode: stretch },
+  };
+}
+
 /**
  * Full port of module-carbon.html + main.js's carbon/vegetation/landcover
  * analysisType logic: one module, one AOI, one Analysis Type selector
@@ -492,6 +532,21 @@ export default function CarbonModule() {
       ? primaryCarbonRequestArgs.current
       : carbonPoolRequestArgs.current[target];
     if (!request) throw new Error("Parameter layer karbon tidak tersedia. Jalankan analisis kembali.");
+
+    const currentResult = target === "primary" ? results.carbon : results.carbonPools?.[target];
+    if (currentResult?.model_info?.provider === "ibm_granite_hls") {
+      const updated = restyleGraniteResult(currentResult, stretch, request);
+      if (!updated) throw new Error("Ubin peta IBM Granite tidak tersedia untuk diatur ulang.");
+      if (target === "primary") {
+        setResults((current) => ({ ...current, carbon: updated }));
+      } else {
+        setResults((current) => ({
+          ...current,
+          carbonPools: { ...(current.carbonPools ?? {}), [target]: updated },
+        }));
+      }
+      return;
+    }
 
     const updated = await analyzeCarbon({ ...request, visualizationStretch: stretch });
     if (target === "primary") {

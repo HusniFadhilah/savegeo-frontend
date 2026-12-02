@@ -1,0 +1,13 @@
+.carbon-stretch-dropdown {
+  position: relative;
+  z-index: 1800;
+}
+
+.carbon-stretch-menu {
+  position: fixed !important;
+  z-index: 2001 !important;
+  right: auto !important;
+  margin: 0;
+  max-width: calc(100vw - 16px);
+  transform: none !important;
+}
