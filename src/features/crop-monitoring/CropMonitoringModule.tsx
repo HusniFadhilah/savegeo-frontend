@@ -234,7 +234,7 @@ export default function CropMonitoringModule() {
             return runCropMonitoring({ ...request, sub_analyses: ["risk_score"] });
           }
           const ids = [...new Set((request.sub_analyses ?? []).map((section) => failedJobIds[section]).filter((id): id is string => Boolean(id)))];
-          const allSectionsHaveSameJob = Boolean(request.sub_analyses?.length) && request.sub_analyses.every((section) => failedJobIds[section] === ids[0]);
+          const allSectionsHaveSameJob = Boolean(request.sub_analyses?.length) && request.sub_analyses?.every((section) => failedJobIds[section] === ids[0]);
           return ids.length === 1 && allSectionsHaveSameJob
             ? retryAnalysisJob<CropMonitoringResult>(ids[0], { timeoutMs: 650_000 })
             : runCropMonitoring(request);

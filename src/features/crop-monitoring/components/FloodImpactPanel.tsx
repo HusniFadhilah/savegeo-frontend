@@ -71,7 +71,7 @@ export default function FloodImpactPanel({ fieldId, flood, onResult }: Props) {
           <label className="form-label small mb-1">{t("crop.flood.afterDate")}</label>
           <input type="date" className="form-control form-control-sm" value={postDate} onChange={(e) => setPostDate(e.target.value)} />
         </div>
-        <button type="button" className="btn btn-sm btn-primary" onClick={handleRun} disabled={running}>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleRun()} disabled={running}>
           {running ? (
             <>
               <span className="spinner-border spinner-border-sm me-1" /> {t("admin.processing")}

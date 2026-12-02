@@ -1118,7 +1118,7 @@ export default function LcChangeModule() {
               <button
                 className="btn btn-warning flex-grow-1 fw-bold"
                 disabled={running}
-                onClick={runAnalysis}
+                onClick={() => void runAnalysis()}
               >
                 {running ? (
                   <>
