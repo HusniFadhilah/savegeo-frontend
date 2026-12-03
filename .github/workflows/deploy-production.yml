@@ -199,6 +199,12 @@ jobs:
             curl --fail --silent --show-error --insecure --resolve "$health_resolve" "$FRONTEND_HEALTH_URL" >/dev/null
           fi
 
+      - name: Verify public proxy security headers
+        run: |
+          node scripts/check-security-headers.mjs \
+            https://savegeo.len.co.id/api/live \
+            https://savegeo.len.co.id/
+
       - name: Record production deployment
         run: |
           node scripts/write-deployment-record.mjs dist/build-metadata.json frontend-production-deployment-record.json production
