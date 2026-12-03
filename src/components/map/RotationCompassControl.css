@@ -1,0 +1,24 @@
+.map-view-shell {
+  --lrc-control-size: 36px;
+  --lrc-control-bg: #fff;
+  --lrc-control-hover: #eaf5ed;
+}
+
+.map-view-shell .leaflet-control-rotate {
+  color: #1f2937;
+  box-shadow: 0 1px 5px rgb(15 23 42 / 28%);
+}
+
+.map-view-shell .leaflet-control-rotate a {
+  border: 0;
+  text-decoration: none;
+}
+
+html[data-theme="dark"] .map-view-shell {
+  --lrc-control-bg: #0f172a;
+  --lrc-control-hover: #1e293b;
+}
+
+html[data-theme="dark"] .map-view-shell .leaflet-control-rotate {
+  color: #e2e8f0;
+}

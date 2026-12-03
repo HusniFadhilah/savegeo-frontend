@@ -98,6 +98,8 @@ export type AdminConfigCategories = Record<string, AdminConfigItem[]>;
 
 export interface KeyPoolKeyStatus {
   prefix: string;
+  /** Zero-based source line in the provider's backup-key setting; used only for deletion. */
+  index: number;
   available: boolean;
   available_in?: number;
 }

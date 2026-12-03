@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import { getOllamaModels, getOpenRouterModels } from "../api";
+import { deleteAiPrimarySecret, getOllamaModels, getOpenRouterModels } from "../api";
 import { AI_PROVIDERS } from "../types";
 import type { AdminConfigItem, OllamaCatalog, OpenRouterModelInfo } from "../types";
 import SearchableSelect, { type SearchableOption } from "./SearchableSelect";
 import { hasTranslation, useI18nStore } from "@/hooks/useI18nStore";
+import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import { useAdmin } from "../AdminContext";
 
 interface Props {
   items: AdminConfigItem[];
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
   providerStatus: Record<string, boolean>;
+  canManageSecrets: boolean;
+  onSecretsChanged: () => Promise<void>;
 }
 
 const PROVIDER_TRANSLATIONS: Record<string, { label: string; hint: string }> = {
@@ -28,9 +32,11 @@ const PROVIDER_TRANSLATIONS: Record<string, { label: string; hint: string }> = {
  * and the OpenRouter model picker. Ported from admin-scripts.js's `_cfgRow`
  * special cases + `_initORPicker`, minus Tom Select (see SearchableSelect.tsx).
  */
-export default function AiProviderConfig({ items, values, onChange, providerStatus }: Props) {
+export default function AiProviderConfig({ items, values, onChange, providerStatus, canManageSecrets, onSecretsChanged }: Props) {
   const t = useI18nStore((state) => state.t);
   const language = useI18nStore((state) => state.language);
+  const c = useBilingualCopy();
+  const { notify } = useAdmin();
   const groupOrder = [
     { id: "free", label: t("admin.config.ai.group.free") },
     { id: "paid", label: t("admin.config.ai.group.paid") },
@@ -44,6 +50,21 @@ export default function AiProviderConfig({ items, values, onChange, providerStat
   // Real Ollama state from /admin/ollama/models - never assumed healthy.
   const [ollama, setOllama] = useState<OllamaCatalog | null>(null);
   const [ollamaLoading, setOllamaLoading] = useState(false);
+  const [deletingSecretKey, setDeletingSecretKey] = useState<string | null>(null);
+
+  const deletePrimarySecret = async (key: string, label: string) => {
+    if (!window.confirm(c(`Hapus kunci utama ${label}? Kunci ini tidak akan digunakan lagi.`, `Delete the primary ${label} key? It will no longer be used.`))) return;
+    setDeletingSecretKey(key);
+    try {
+      await deleteAiPrimarySecret(key);
+      notify(c(`Kunci utama ${label} dihapus.`, `Primary ${label} key deleted.`), "s");
+      await onSecretsChanged();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : c("Gagal menghapus kunci utama", "Failed to delete primary key"), "e");
+    } finally {
+      setDeletingSecretKey(null);
+    }
+  };
 
   const probeOllama = useCallback(() => {
     setOllamaLoading(true);
@@ -262,6 +283,17 @@ export default function AiProviderConfig({ items, values, onChange, providerStat
                     <i className={`bi ${configured ? "bi-check-circle-fill" : "bi-exclamation-circle-fill"}`} />{" "}
                     {configured ? t("admin.config.configured") : t("admin.config.empty")}
                   </span>
+                  {canManageSecrets && configured && (
+                    <button
+                      type="button"
+                      className="btn-sm cfg-secret-delete"
+                      disabled={deletingSecretKey === item.key}
+                      onClick={() => void deletePrimarySecret(item.key, keyLabel)}
+                      aria-label={c(`Hapus kunci utama ${keyLabel}`, `Delete primary ${keyLabel} key`)}
+                    >
+                      <i className="bi bi-trash3" /> {deletingSecretKey === item.key ? c("Menghapus…", "Deleting…") : c("Hapus", "Delete")}
+                    </button>
+                  )}
                 </div>
               </div>
               <span className="cfg-type">{item.value_type}</span>

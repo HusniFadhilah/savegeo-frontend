@@ -526,7 +526,14 @@ export default function ConfigEditor() {
             </div>
             <div className="card-body-custom">
               {cat === "ai" ? (
-                <AiProviderConfig items={items} values={values} onChange={handleChange} providerStatus={providerStatus} />
+                <AiProviderConfig
+                  items={items}
+                  values={values}
+                  onChange={handleChange}
+                  providerStatus={providerStatus}
+                  canManageSecrets={canManageKeyPool}
+                  onSecretsChanged={load}
+                />
               ) : (
                 items.map((item) => (
                   <div className="cfg-row" key={item.key}>

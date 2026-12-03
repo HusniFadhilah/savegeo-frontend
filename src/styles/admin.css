@@ -1760,6 +1760,20 @@ html[data-theme="dark"] .admin-panel .analysis-review .legend {
   flex-shrink: 0;
 }
 
+.admin-panel .cfg-secret-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #b91c1c;
+  border-color: #fecaca;
+  white-space: nowrap;
+}
+
+.admin-panel .cfg-secret-delete:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
 /* ─── Searchable select — OpenRouter model picker (replaces Tom Select) ─── */
 .admin-panel .adm-ssel {
   position: relative;
@@ -2053,6 +2067,55 @@ html[data-theme="dark"] .admin-panel .analysis-review .legend {
   font-style: normal;
   color: #64748b;
   margin-left: 4px;
+}
+
+.admin-panel .kp-key-entry {
+  display: inline-flex;
+  align-items: center;
+}
+
+.admin-panel .kp-key-entry .kp-key-chip {
+  border-radius: 6px 0 0 6px;
+}
+
+.admin-panel .kp-key-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #e2e8f0;
+  border-left: 0;
+  border-radius: 0 6px 6px 0;
+  background: #f8fafc;
+  color: #b91c1c;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.admin-panel .kp-key-delete:hover:not(:disabled) {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.admin-panel .kp-key-delete:disabled,
+.admin-panel .cfg-secret-delete:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+html[data-theme="dark"] .admin-panel .kp-key-delete {
+  border-color: #334155;
+  background: #1e293b;
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .admin-panel .kp-key-delete:hover:not(:disabled),
+html[data-theme="dark"] .admin-panel .cfg-secret-delete:hover:not(:disabled) {
+  border-color: #7f1d1d;
+  background: #451a1a;
+  color: #fecaca;
 }
 
 .admin-panel .kp-edit {

@@ -194,6 +194,21 @@ export const getOllamaModels = () =>
 
 export const getKeyPoolStatus = () => apiClient.get<KeyPoolStatus>("/admin/key-pool/status", { auth: true });
 
+export const deleteAiPrimarySecret = (key: string) =>
+  apiClient.delete<{ message: string; key: string; is_configured: boolean }>(
+    `/admin/config/ai-secret/${encodeURIComponent(key)}`,
+    { auth: true },
+  );
+
+export const deleteBackupKey = (provider: string, index: number) =>
+  apiClient.delete<{ message: string; provider: string }>(
+    `/admin/key-pool/${encodeURIComponent(provider)}/${index}`,
+    { auth: true },
+  );
+
+export const clearBackupKeys = (provider: string) =>
+  apiClient.delete<{ message: string }>(`/admin/key-pool/${encodeURIComponent(provider)}`, { auth: true });
+
 // ── Carbon calibration ─────────────────────────────────────────────────────
 export const listCarbonCalibrationDatasets = () =>
   apiClient.get<{ datasets: CarbonCalibrationDataset[] }>("/admin/carbon-calibration/datasets", { auth: true });

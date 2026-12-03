@@ -4,8 +4,11 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { MapContainer, Pane, TileLayer, useMap } from "react-leaflet";
 import type { Map as LeafletMap } from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "@tomickigrzegorz/leaflet-rotate";
+import "@tomickigrzegorz/leaflet-rotate/css";
 import { useBasemaps } from "@/hooks/useBasemaps";
 import FullscreenControl from "@/components/map/FullscreenControl";
+import RotationCompassControl from "@/components/map/RotationCompassControl";
 import MapHeightResizeHandle from "@/components/map/MapHeightResizeHandle";
 import ImageryAttribution from "@/components/map/ImageryAttribution";
 import HistoricalImageryControl, { HistoricalAoiClipController } from "./HistoricalImageryControl";
@@ -161,6 +164,12 @@ export default function MapView({ id, children, onMapReady, center, zoom, maxZoo
         center={safeCenter}
         zoom={safeZoom}
         maxZoom={effectiveMaxZoom}
+        rotate
+        bearing={0}
+        dragRotate
+        touchRotate
+        shiftKeyRotate
+        rotateClockwise
         preferCanvas={preferCanvas}
         className={className ?? "savegeo-map"}
       >
@@ -197,6 +206,7 @@ export default function MapView({ id, children, onMapReady, center, zoom, maxZoo
         <ChatMapRegistration />
         <Pane name="historical-imagery" style={{ zIndex: 250, pointerEvents: "none" }} />
         <FullscreenControl fullscreenTarget={fullscreenTarget} />
+        <RotationCompassControl />
         <ZoomScaleControl />
         <MapExportControl mapTitle={id} enabled={active && !globe} actions={exportActions} />
         <ImageryAttribution />
