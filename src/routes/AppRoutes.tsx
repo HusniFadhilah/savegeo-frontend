@@ -27,6 +27,7 @@ import ArrIllustrativeAccountingPage from "@/features/dmrv/ArrIllustrativeAccoun
 import IntegrityPage from "@/features/dmrv/integrity/IntegrityPage";
 import PortfolioPage from "@/features/dmrv/integrity/PortfolioPage";
 import OrganizationsPage from "@/features/organizations/OrganizationsPage";
+import { ERROR_CODES, ErrorPage, ErrorStatusRoute } from "@/pages/ErrorPages";
 
 function CarbonEstimationRoute() {
   const location = useLocation();
@@ -123,6 +124,12 @@ export default function AppRoutes() {
       <Route path="/organizations" element={<ProtectedAppRoute feature="app.feature.dmrv_projects"><OrganizationsPage /></ProtectedAppRoute>} />
       <Route path="/dmrv/projects/:projectId" element={<ProtectedAppRoute feature="app.feature.dmrv_projects"><DmrvProjectPage /></ProtectedAppRoute>} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/error/:code" element={<ErrorStatusRoute />} />
+      <Route path="/errors/:code" element={<ErrorStatusRoute />} />
+      <Route path="/network-error" element={<ErrorPage code="network" />} />
+      {ERROR_CODES.filter((code) => code !== "network").map((code) => (
+        <Route key={code} path={`/${code}`} element={<ErrorPage code={code} />} />
+      ))}
       <Route path="/no-features" element={<ProtectedAppRoute><NoFeatureAccessPage /></ProtectedAppRoute>} />
       <Route path="/workflow" element={<ProtectedAppRoute anyFeature={[...VIEWER_FEATURE_CODES]}><WorkflowBuilderPage /></ProtectedAppRoute>} />
       <Route path="/workflow/new" element={<ProtectedAppRoute anyFeature={[...VIEWER_FEATURE_CODES]}><WorkflowBuilderPage /></ProtectedAppRoute>} />
@@ -149,7 +156,7 @@ export default function AppRoutes() {
         element={<ProtectedAppRoute feature="app.feature.disaster_mapping"><DashboardShell><DisasterDashboard /></DashboardShell></ProtectedAppRoute>}
       />
       <Route path="/disaster/event/:eventId" element={<ProtectedAppRoute feature="app.feature.disaster_mapping"><DashboardShell><DisasterDashboard /></DashboardShell></ProtectedAppRoute>} />
-      <Route path="*" element={<LandingPage />} />
+      <Route path="*" element={<ErrorPage code="404" />} />
     </Routes>
   );
 }

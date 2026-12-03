@@ -1,10 +1,11 @@
 import { useEffect, type ReactNode } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuthStore } from "@/hooks/useAuthStore";
 import { useUserAuthStore } from "@/hooks/useUserAuthStore";
 import { useI18nStore } from "@/hooks/useI18nStore";
 import { isViewerRole } from "@/auth/access";
 import { useViewerFeatures, type ViewerFeatureCode } from "@/hooks/useViewerFeatures";
+import { ErrorPage } from "@/pages/ErrorPages";
 
 export default function ProtectedAppRoute({
   children,
@@ -86,13 +87,7 @@ export default function ProtectedAppRoute({
     (!requestedModeFeature || features?.includes(requestedModeFeature))
   );
   if (!hasRequestedFeature) {
-    return (
-      <main className="container py-5" role="alert">
-        <h1>{t("access.title")}</h1>
-        <p>{t("access.denied")}</p>
-        <Link className="btn btn-outline-primary" to="/dashboard">{t("access.backToDashboard")}</Link>
-      </main>
-    );
+    return <ErrorPage code="403" />;
   }
 
   return <>{children}</>;

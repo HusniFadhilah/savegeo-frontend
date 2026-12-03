@@ -1,0 +1,153 @@
+.sg-error-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: clamp(28px, 5vh, 56px) 20px;
+  overflow: hidden;
+  color: #17281c;
+  background:
+    radial-gradient(ellipse at 50% 36%, rgba(222, 239, 219, .48), transparent 37%),
+    #f8faf8;
+}
+
+.sg-error-content {
+  width: min(100%, 650px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.sg-error-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 22px;
+  color: #1b5e2c;
+  text-align: left;
+  text-decoration: none;
+}
+
+.sg-error-brand img {
+  width: 43px;
+  height: 43px;
+  object-fit: contain;
+}
+
+.sg-error-brand strong,
+.sg-error-brand small { display: block; }
+.sg-error-brand strong { font-size: 1.05rem; letter-spacing: .17em; font-weight: 850; }
+.sg-error-brand small { margin-top: 4px; color: #748278; font-size: .66rem; letter-spacing: .015em; }
+
+.sg-error-code {
+  color: #287936;
+  font-size: clamp(5.5rem, 16vw, 8rem);
+  font-weight: 850;
+  line-height: .86;
+  letter-spacing: -.075em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-error-page[data-error-code="401"] .sg-error-code,
+.sg-error-page[data-error-code="403"] .sg-error-code { color: #b77b27; }
+.sg-error-page[data-error-code="500"] .sg-error-code,
+.sg-error-page[data-error-code="502"] .sg-error-code,
+.sg-error-page[data-error-code="503"] .sg-error-code,
+.sg-error-page[data-error-code="504"] .sg-error-code { color: #b85848; }
+.sg-error-page[data-error-code="network"] .sg-error-code { font-size: clamp(3.6rem, 12vw, 5.4rem); letter-spacing: -.05em; }
+
+.sg-error-illustration {
+  display: block;
+  width: min(100%, 390px);
+  height: auto;
+  margin: 3px 0 -2px;
+  overflow: visible;
+}
+
+.sg-error-satellite { transform-box: fill-box; transform-origin: center; animation: sg-error-float 4.5s ease-in-out infinite; }
+
+.sg-error-category {
+  margin: 0 0 8px;
+  color: #56805f;
+  font-size: .7rem;
+  font-weight: 800;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+
+.sg-error-content h1 {
+  max-width: 590px;
+  margin: 0;
+  color: #1c2a20;
+  font-size: clamp(1.55rem, 4vw, 2rem);
+  font-weight: 750;
+  letter-spacing: -.035em;
+  line-height: 1.2;
+}
+
+.sg-error-description {
+  max-width: 535px;
+  margin: 12px 0 0;
+  color: #657269;
+  font-size: clamp(.93rem, 2.5vw, 1.05rem);
+  line-height: 1.65;
+}
+
+.sg-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 11px;
+  margin-top: 23px;
+}
+
+.sg-error-button {
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 11px 17px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color .18s ease, border-color .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+
+.sg-error-button:hover { transform: translateY(-1px); }
+.sg-error-button:focus-visible { outline: 3px solid #9aca72; outline-offset: 3px; }
+.sg-error-button-primary { color: #fff; background: #287936; box-shadow: 0 5px 14px rgba(40, 121, 54, .17); }
+.sg-error-button-primary:hover { color: #fff; background: #1f632e; box-shadow: 0 7px 18px rgba(40, 121, 54, .23); }
+.sg-error-button-secondary { color: #315d3c; border-color: #c9d9ca; background: rgba(255, 255, 255, .75); }
+.sg-error-button-secondary:hover { color: #1c4b2a; border-color: #9dbda1; background: #fff; }
+
+.sg-error-help {
+  max-width: 450px;
+  margin: 19px 0 0;
+  color: #89948b;
+  font-size: .76rem;
+  line-height: 1.55;
+}
+
+@keyframes sg-error-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -5px; }
+}
+
+@media (max-width: 520px) {
+  .sg-error-page { padding: 28px 18px; }
+  .sg-error-brand { margin-bottom: 25px; }
+  .sg-error-illustration { width: min(100%, 340px); margin-top: 9px; }
+  .sg-error-actions { width: min(100%, 350px); flex-direction: column; }
+  .sg-error-button { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sg-error-satellite { animation: none; }
+  .sg-error-button { transition: none; }
+}
