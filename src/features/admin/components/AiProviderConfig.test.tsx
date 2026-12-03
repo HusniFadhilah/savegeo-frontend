@@ -1,17 +1,28 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import AiProviderConfig from "./AiProviderConfig";
+import { AdminContext } from "../AdminContext";
 
 vi.mock("../api", () => ({
+  deleteAiPrimarySecret: vi.fn().mockResolvedValue({ message: "deleted", key: "", is_configured: false }),
   getOllamaModels: vi.fn().mockResolvedValue({ reachable: false, models: [], latency_ms: null, error: null, message: "tidak tersedia" }),
   getOpenRouterModels: vi.fn().mockResolvedValue({ models: [], error: null }),
 }));
 
+function renderInAdmin(ui: ReactElement) {
+  return render(
+    <AdminContext.Provider value={{ notify: vi.fn(), refreshHealth: vi.fn(), eeInitialized: null }}>
+      {ui}
+    </AdminContext.Provider>,
+  );
+}
+
 describe("AI cost controls", () => {
   it("edits the global daily budget and model-price JSON", () => {
     const onChange = vi.fn();
-    render(
+    renderInAdmin(
       <AiProviderConfig
         items={[
           { key: "ai.daily_budget_usd", label: "Plafon biaya AI harian", raw_value: "0", value_type: "float" },
@@ -37,7 +48,7 @@ describe("AI cost controls", () => {
   });
 
   it("shows the server-provided label when a config key has no translation", () => {
-    render(
+    renderInAdmin(
       <AiProviderConfig
         items={[{ key: "ai.some_new_secret", label: "Kunci layanan baru", raw_value: "", value_type: "string", is_secret: true, is_configured: false }]}
         values={{}}
