@@ -26,7 +26,7 @@ vi.mock("@/hooks/useViewerFeatures", () => ({
   useViewerFeatures: (selector: (state: typeof session.featureState) => unknown) => selector(session.featureState),
 }));
 vi.mock("@/hooks/useI18nStore", () => ({
-  useI18nStore: (selector: (state: { t: (key: string) => string }) => unknown) => selector({ t: (key) => key }),
+  useI18nStore: (selector: (state: { language: "en"; t: (key: string) => string }) => unknown) => selector({ language: "en", t: (key) => key }),
 }));
 
 describe("Viewer route and mode gates", () => {
@@ -58,7 +58,7 @@ describe("Viewer route and mode gates", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("heading", { name: "access.title" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("data-error-code", "403");
     expect(screen.queryByTestId("protected-content")).not.toBeInTheDocument();
   });
 
@@ -117,6 +117,6 @@ describe("Viewer route and mode gates", () => {
     session.featureState.features = [];
     view.rerender(workspace());
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.getByText("access.denied")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("data-error-code", "403");
   });
 });
