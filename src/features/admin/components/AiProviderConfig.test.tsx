@@ -31,6 +31,8 @@ describe("AI cost controls", () => {
         values={{ "ai.daily_budget_usd": "0", "ai.model_pricing_json": "{}" }}
         onChange={onChange}
         providerStatus={{}}
+        canManageSecrets={false}
+        onSecretsChanged={async () => undefined}
       />,
     );
 
@@ -54,6 +56,8 @@ describe("AI cost controls", () => {
         values={{}}
         onChange={vi.fn()}
         providerStatus={{}}
+        canManageSecrets={false}
+        onSecretsChanged={async () => undefined}
       />,
     );
     expect(screen.getByText("Kunci layanan baru")).toBeTruthy();

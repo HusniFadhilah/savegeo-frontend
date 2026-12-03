@@ -119,7 +119,7 @@ export default function AiProviderConfig({ items, values, onChange, providerStat
     <>
       {items.map((item) => {
         const itemLabelKey = `admin.config.item.${item.key}.label`;
-        const keyLabel = hasTranslation(itemLabelKey, language) ? t(itemLabelKey) : item.label || item.key.split(".").pop();
+        const keyLabel = hasTranslation(itemLabelKey, language) ? t(itemLabelKey) : item.label || item.key.split(".").pop() || item.key;
         const itemDescriptionKey = `admin.config.item.${item.key}.description`;
         const itemDescription = hasTranslation(itemDescriptionKey, language) ? t(itemDescriptionKey) : item.description;
 
