@@ -246,18 +246,21 @@ jobs:
       - name: Verify public proxy security headers
         run: |
           set -euo pipefail
-          printf 'Public DNS answers from the deployment host:\\n'
+          printf 'Public DNS answers from the deployment host:\n'
           ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/deploy_key \
             -p "$DEPLOY_SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "getent ahosts savegeo.len.co.id | awk '{print \\\$1}' | sort -u"
+            "getent ahosts savegeo.len.co.id | awk '{print \$1}' | sort -u"
           for path in /api/live /; do
             url="https://savegeo.len.co.id$path"
-            printf 'Checking public proxy headers: %s\\n' "$url"
+            printf 'Checking public proxy headers: %s\n' "$url"
             response="$(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/deploy_key \
               -p "$DEPLOY_SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-              "curl --fail --silent --show-error --http1.1 --max-time 20 -D - -o /dev/null -w '\\nREMOTE_IP=%{remote_ip} HTTP=%{http_code}\\n' '$url'")"
-            printf '%s\\n' "$response" | awk 'BEGIN { IGNORECASE=1 } /^HTTP\\// || /^(server|via|age|x-cache|x-served-by|cf-ray|x-powered-by|x-proxy-id|x-envoy-upstream-service-time|location):/ || /^(content-security-policy|strict-transport-security|x-frame-options|x-content-type-options|referrer-policy|permissions-policy|x-xss-protection|cross-origin-opener-policy):/ || /^REMOTE_IP=/ { print }'
-            printf '%s\\n' "$response" | node scripts/check-security-headers.mjs --stdin
+              "curl --fail --silent --show-error --http1.1 --max-time 20 -D - -o /dev/null -w '\nREMOTE_IP=%{remote_ip} HTTP=%{http_code}\n' '$url'")"
+            printf '%s\n' "$response" | awk '{
+              lower = tolower($0)
+              if ($0 ~ /^HTTP\// || lower ~ /^(server|via|age|x-cache|x-served-by|cf-ray|x-powered-by|x-proxy-id|x-envoy-upstream-service-time|location):/ || lower ~ /^(content-security-policy|strict-transport-security|x-frame-options|x-content-type-options|referrer-policy|permissions-policy|x-xss-protection|cross-origin-opener-policy):/ || $0 ~ /^REMOTE_IP=/) print
+            }'
+            printf '%s\n' "$response" | node scripts/check-security-headers.mjs --stdin
           done
 
       - name: Record production deployment
