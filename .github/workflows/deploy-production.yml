@@ -220,6 +220,26 @@ jobs:
               END { emit_config() }
             '
 
+      - name: Diagnose API security headers by layer
+        run: |
+          set -uo pipefail
+          check_hop() {
+            name="$1"
+            url="$2"
+            printf 'Checking API headers at %s\n' "$name"
+            if ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/deploy_key \
+              -p "$DEPLOY_SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+              "curl --silent --show-error --http1.1 --max-time 15 -D - -o /dev/null -H 'Host: savegeo.len.co.id' '$url'" \
+              | node scripts/check-security-headers.mjs --stdin; then
+              return 0
+            else
+              echo "Header check failed at $name" >&2
+              return 0
+            fi
+          }
+          check_hop backend http://127.0.0.1:8086/api/live
+          check_hop apache http://127.0.0.1:5500/api/live
+
       - name: Verify public proxy security headers
         run: |
           set -euo pipefail
