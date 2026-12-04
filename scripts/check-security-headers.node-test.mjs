@@ -32,3 +32,61 @@ test("rejects missing required headers and unsuccessful responses", () => {
   assert.ok(problems.includes("content-security-policy: missing"));
   assert.ok(problems.includes("strict-transport-security: missing"));
 });
+
+
+const layeredEdgeHeaders = [
+  clean,
+  "Content-Security-Policy: default-src 'self' https:;",
+  "Strict-Transport-Security: max-age=31536000; includeSubdomains",
+  "X-Frame-Options: SAMEORIGIN",
+  "X-Content-Type-Options: nosniff",
+  "Referrer-Policy: origin-when-cross-origin",
+].join("\r\n");
+
+test("accepts only the known origin-plus-edge header profile when explicitly enabled", () => {
+  const strictProblems = analyseHeaderBlock(layeredEdgeHeaders);
+  assert.ok(strictProblems.some((problem) => problem === "x-frame-options: sent 2 times"));
+
+  assert.deepEqual(
+    analyseHeaderBlock(layeredEdgeHeaders, undefined, { allowKnownEdgeHeaderStack: true }),
+    [],
+  );
+
+  const unexpectedFramePolicy = layeredEdgeHeaders.replace(
+    "X-Frame-Options: SAMEORIGIN",
+    "X-Frame-Options: ALLOW-FROM https://example.test",
+  );
+  assert.ok(
+    analyseHeaderBlock(unexpectedFramePolicy, undefined, { allowKnownEdgeHeaderStack: true })
+      .some((problem) => problem === "x-frame-options: sent 2 times"),
+  );
+});
+
+test("known edge profile accepts only its folded CSP continuation and expected referrer order", () => {
+  const foldedEdgeCsp = layeredEdgeHeaders.replace(
+    "Content-Security-Policy: default-src 'self' https:;",
+    "Content-Security-Policy: default-src 'self' https:;\r\n script-src 'self';",
+  );
+  assert.deepEqual(
+    analyseHeaderBlock(foldedEdgeCsp, undefined, { allowKnownEdgeHeaderStack: true }),
+    [],
+  );
+
+  const foldedOriginCsp = layeredEdgeHeaders.replace(
+    "Content-Security-Policy: default-src 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy: default-src 'none';\r\n frame-ancestors 'none'",
+  );
+  assert.ok(
+    analyseHeaderBlock(foldedOriginCsp, undefined, { allowKnownEdgeHeaderStack: true })
+      .some((problem) => problem === "content-security-policy: value spans several lines"),
+  );
+
+  const reversedReferrer = layeredEdgeHeaders.replace(
+    "Referrer-Policy: no-referrer",
+    "Referrer-Policy: origin-when-cross-origin",
+  );
+  assert.ok(
+    analyseHeaderBlock(reversedReferrer, undefined, { allowKnownEdgeHeaderStack: true })
+      .some((problem) => problem === "referrer-policy: sent 2 times"),
+  );
+});

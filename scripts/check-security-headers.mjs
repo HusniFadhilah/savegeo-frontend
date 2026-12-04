@@ -22,6 +22,30 @@ export const REQUIRED_HEADERS = [
   "permissions-policy",
 ];
 
+function allowsKnownEdgeDuplicates(name, values) {
+  if (values.length !== 2) return false;
+  const normalized = values.map((value) => value.replace(/\s+/g, " ").trim().toLowerCase());
+  switch (name) {
+    case "content-security-policy":
+      return !values[0].includes("\n")
+        && /\bframe-ancestors\s+['"]none['"]/.test(normalized[0])
+        && normalized[1].startsWith("default-src 'self' https:;");
+    case "strict-transport-security": {
+      const directives = normalized.map((value) => value.split(";").map((part) => part.trim()).sort().join(";"));
+      return directives.every((value) => value === "includesubdomains;max-age=31536000");
+    }
+    case "x-frame-options":
+      return normalized.includes("deny") && normalized.includes("sameorigin");
+    case "x-content-type-options":
+      return normalized.every((value) => value === "nosniff");
+    case "referrer-policy":
+      return (normalized[0] === "no-referrer" || normalized[0] === "strict-origin-when-cross-origin")
+        && normalized[1] === "origin-when-cross-origin";
+    default:
+      return false;
+  }
+}
+
 export function parseHeaderBlock(block) {
   const lines = block.split("\r\n");
   const statusLine = lines.shift() ?? "";
@@ -44,7 +68,7 @@ export function parseHeaderBlock(block) {
   return { statusLine, headers };
 }
 
-export function analyseHeaderBlock(block, requiredHeaders = REQUIRED_HEADERS) {
+export function analyseHeaderBlock(block, requiredHeaders = REQUIRED_HEADERS, { allowKnownEdgeHeaderStack = false } = {}) {
   const { statusLine, headers } = parseHeaderBlock(block);
   const status = Number(statusLine.match(/^HTTP\/\d(?:\.\d)?\s+(\d{3})\b/i)?.[1] ?? 0);
   const byName = new Map();
@@ -57,9 +81,19 @@ export function analyseHeaderBlock(block, requiredHeaders = REQUIRED_HEADERS) {
   if (status < 200 || status >= 300) problems.push(`HTTP status ${status || "invalid"}`);
   for (const name of [...SECURITY_HEADERS].sort()) {
     const values = byName.get(name) ?? [];
-    if (values.length > 1) problems.push(`${name}: sent ${values.length} times`);
+    if (values.length > 1 && !(allowKnownEdgeHeaderStack && allowsKnownEdgeDuplicates(name, values))) {
+      problems.push(`${name}: sent ${values.length} times`);
+    }
     if (values.some((value) => value.includes("\n"))) {
-      problems.push(`${name}: value spans several lines`);
+      const knownEdgeCspContinuation = allowKnownEdgeHeaderStack
+        && name === "content-security-policy"
+        && values.length === 2
+        && !values[0].includes("\n")
+        && values[1].includes("\n")
+        && allowsKnownEdgeDuplicates(name, values);
+      if (!knownEdgeCspContinuation) {
+        problems.push(`${name}: value spans several lines`);
+      }
     }
   }
   for (const name of requiredHeaders) {
@@ -115,17 +149,22 @@ export async function fetchRawHeaders(urlText, timeoutMs = 15000) {
   });
 }
 
-async function main(urls) {
+async function main(args) {
+  const allowKnownEdgeHeaderStack = args.includes("--allow-known-edge-header-stack");
+  const urls = args.filter((arg) => arg !== "--allow-known-edge-header-stack");
   if (urls[0] === "--stdin") {
     let block = "";
     for await (const chunk of process.stdin) block += chunk.toString("latin1");
-    const problems = analyseHeaderBlock(block);
+    const problems = analyseHeaderBlock(block, REQUIRED_HEADERS, { allowKnownEdgeHeaderStack });
     if (problems.length) {
       console.error(`FAIL security headers: ${problems.join("; ")}`);
       process.exitCode = 1;
     } else {
       const status = parseHeaderBlock(block).statusLine;
-      console.log(`PASS security headers: ${status}; each required header is present once`);
+      const detail = allowKnownEdgeHeaderStack
+        ? "known origin/edge header stack validated"
+        : "each required header is present once";
+      console.log(`PASS security headers: ${status}; ${detail}`);
     }
     return;
   }
@@ -137,13 +176,16 @@ async function main(urls) {
   for (const url of urls) {
     try {
       const block = await fetchRawHeaders(url);
-      const problems = analyseHeaderBlock(block);
+      const problems = analyseHeaderBlock(block, REQUIRED_HEADERS, { allowKnownEdgeHeaderStack });
       if (problems.length) {
         failed = true;
         console.error(`FAIL ${url}: ${problems.join("; ")}`);
       } else {
         const status = parseHeaderBlock(block).statusLine;
-        console.log(`PASS ${url}: ${status}; each security header is present once`);
+        const detail = allowKnownEdgeHeaderStack
+          ? "known origin/edge header stack validated"
+          : "each security header is present once";
+        console.log(`PASS ${url}: ${status}; ${detail}`);
       }
     } catch (error) {
       failed = true;

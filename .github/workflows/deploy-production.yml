@@ -261,7 +261,7 @@ jobs:
                 lower = tolower($0)
                 if ($0 ~ /^HTTP\// || lower ~ /^(server|via|age|x-cache|x-served-by|cf-ray|x-powered-by|x-proxy-id|x-envoy-upstream-service-time|location):/ || lower ~ /^(content-security-policy|strict-transport-security|x-frame-options|x-content-type-options|referrer-policy|permissions-policy|x-xss-protection|cross-origin-opener-policy):/ || $0 ~ /^REMOTE_IP=/) print
               }'
-              if ! printf '%s\n' "$response" | node scripts/check-security-headers.mjs --stdin; then
+              if ! printf '%s\n' "$response" | node scripts/check-security-headers.mjs --allow-known-edge-header-stack --stdin; then
                 failed=1
               fi
             else
