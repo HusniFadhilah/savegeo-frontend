@@ -612,6 +612,8 @@ export default function ModelRegistry() {
         else if (!model.is_active) inactiveReason = c("State katalog menyebut aktif, tetapi flag aktif tidak menyala; resolver tidak akan memilih model ini.", "The lifecycle state says active, but the active flag is off, so the resolver will not select this model.");
         const columns: Array<[string, string]> = [
           [c("Tipe", "Type"), model.model_type],
+          [c("Target rilis", "Release target"), showValue(metadata.release_target ?? metadata.target)],
+          [c("Ruang lingkup rilis", "Release scope"), showValue(metadata.release_scope)],
           [c("Algoritma", "Algorithm"), formatAlgorithmName(model.algorithm)],
           [c("Format", "Format"), showValue(metadata.format)],
           [c("Ukuran", "Size"), model.file_size_kb ? Number(model.file_size_kb).toFixed(1) + " KB" : "—"],
