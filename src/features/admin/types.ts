@@ -52,6 +52,10 @@ export interface MlModel {
   imported_by?: string | null;
   uploaded_at?: string | null;
   artifact_sha256?: string | null;
+  release_manifest_sha256?: string | null;
+  release_signing_key_id?: string | null;
+  release_signature_verified?: boolean;
+  release_promoted?: boolean;
   metrics?: MlModelMetrics | null;
   metadata_json?: Record<string, unknown> | null;
   feature_names?: string[];

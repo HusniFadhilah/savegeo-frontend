@@ -48,6 +48,9 @@ function ModelStatusBadges({ m }: { m: MlModel }) {
       {m.lifecycle_state === "legacy_unmigrated" && m.is_active && <span className="stat-badge badge-green">{c("Aktif di server", "Active on server")}</span>}
       {m.is_default && <span className="stat-badge badge-blue">{t("admin.default")}</span>}
       {m.is_legacy && <span className="stat-badge badge-amber">{t("admin.legacy")}</span>}
+      {m.release_signature_verified
+        ? <span className="stat-badge badge-green">{c("Rilis bertanda tangan", "Signed release")}</span>
+        : <span className="stat-badge badge-amber">{c("Manifest belum tepercaya", "Manifest untrusted")}</span>}
     </div>
   );
 }
@@ -73,10 +76,12 @@ export default function ModelRegistry() {
   const [version, setVersion] = useState("");
   const [featureNamesRaw, setFeatureNamesRaw] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [releaseManifestFile, setReleaseManifestFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const releaseManifestInputRef = useRef<HTMLInputElement>(null);
   const [evaluatingModel, setEvaluatingModel] = useState<MlModel | null>(null);
   const [evaluationFile, setEvaluationFile] = useState<File | null>(null);
   const [datasetName, setDatasetName] = useState("");
@@ -146,6 +151,7 @@ export default function ModelRegistry() {
     try {
       await uploadModel({
         file,
+        releaseManifestFile,
         name: trimmedName,
         display_name: dispName || trimmedName,
         model_type: modelType,
@@ -156,10 +162,12 @@ export default function ModelRegistry() {
       notify(t("admin.models.uploaded"), "s");
       setFormOpen(false);
       setFile(null);
+      setReleaseManifestFile(null);
       setName("");
       setVersion("");
       setFeatureNamesRaw("");
       if (fileInputRef.current) fileInputRef.current.value = "";
+      if (releaseManifestInputRef.current) releaseManifestInputRef.current.value = "";
       await reload();
     } catch (err) {
       const msg = err instanceof Error ? err.message : t("admin.models.uploadFailed");
@@ -388,7 +396,28 @@ export default function ModelRegistry() {
               onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
             />
           </div>
-          <div className="alert alert-info py-2 small">{c("Unggahan masuk status eksperimental. Nilai metrik tidak diisi manual; server akan menghitungnya dari data uji sebelum model dapat direview.", "Uploads start in experimental status. Metrics are not entered manually; the server calculates them from test data before the model can be reviewed.")}</div>
+          <div className="form-field">
+            <label className="form-label">{c("Manifest rilis bertanda tangan (.json)", "Signed release manifest (.json)")}</label>
+            <input
+              ref={releaseManifestInputRef}
+              className="form-control form-control-sm"
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => {
+                const manifest = e.target.files?.[0] ?? null;
+                if (manifest && (!manifest.name.toLowerCase().endsWith(".json") || manifest.size > 256 * 1024)) {
+                  setFormError(c("Manifest harus berupa JSON maksimal 256 KiB.", "Manifest must be a JSON file up to 256 KiB."));
+                  e.target.value = "";
+                  setReleaseManifestFile(null);
+                  return;
+                }
+                setFormError(null);
+                setReleaseManifestFile(manifest);
+              }}
+            />
+            {releaseManifestFile && <div className="small text-muted mt-1">{releaseManifestFile.name} ({(releaseManifestFile.size / 1024).toFixed(1)} KB)</div>}
+          </div>
+          <div className="alert alert-info py-2 small">{c("Unggahan tetap eksperimental dan masuk ke staging. Manifest tepercaya wajib sebelum review; setelah persetujuan, operator mempromosikan artefak ke direktori read-only sebelum aktivasi.", "Uploads remain experimental in staging. A trusted manifest is required before review; after approval, an operator promotes the artifact into the read-only release directory before activation.")}</div>
           {formError && <div className="alert alert-danger py-1 px-2 small">{formError}</div>}
           <div style={{ display: "flex", gap: 6 }}>
             <button type="button" className="btn-sm primary" disabled={uploading} onClick={handleUpload}>
@@ -518,12 +547,13 @@ export default function ModelRegistry() {
                             {c("Evaluasi", "Evaluate")}
                           </button>
                         )}
-                        {m.lifecycle_state === "evaluated" && <button type="button" className="btn-sm" disabled={busyId === m.id || bulkBusy} onClick={() => doRequestReview(m.id)}>{c("Ajukan review", "Request review")}</button>}
+                        {m.lifecycle_state === "evaluated" && m.release_signature_verified && <button type="button" className="btn-sm" disabled={busyId === m.id || bulkBusy} onClick={() => doRequestReview(m.id)}>{c("Ajukan review", "Request review")}</button>}
                         {m.lifecycle_state === "review_pending" && <>
-                          <button type="button" className="btn-sm primary" disabled={busyId === m.id || bulkBusy} onClick={() => doReview(m.id, "approved")}>{c("Setujui", "Approve")}</button>
+                          {m.release_signature_verified && <button type="button" className="btn-sm primary" disabled={busyId === m.id || bulkBusy} onClick={() => doReview(m.id, "approved")}>{c("Setujui", "Approve")}</button>}
                           <button type="button" className="btn-sm danger" disabled={busyId === m.id || bulkBusy} onClick={() => doReview(m.id, "rejected")}>{c("Tolak", "Reject")}</button>
                         </>}
-                        {m.lifecycle_state === "approved" && <button type="button" className="btn-sm primary" disabled={busyId === m.id || bulkBusy} onClick={() => doActivate(m.id)}>{c("Aktifkan", "Activate")}</button>}
+                        {m.lifecycle_state === "approved" && m.release_signature_verified && m.release_promoted && <button type="button" className="btn-sm primary" disabled={busyId === m.id || bulkBusy} onClick={() => doActivate(m.id)}>{c("Aktifkan", "Activate")}</button>}
+                        {m.lifecycle_state === "approved" && !m.release_promoted && <div className="small text-muted">{c("Menunggu promosi artefak oleh operator", "Waiting for operator artifact promotion")}</div>}
                         {m.lifecycle_state === "active" && !m.is_default && m.metadata_json?.format === "onnx" && <button type="button" className="btn-sm" disabled={busyId === m.id || bulkBusy} onClick={() => doSetDefault(m.id)}>{c("Jadikan default", "Set as default")}</button>}
                         <button type="button" className="btn-sm" disabled={lifecycleBusy} onClick={() => void showDetails(m)}>{c("Detail", "Details")}</button>
                         <button
@@ -570,6 +600,8 @@ export default function ModelRegistry() {
         };
         let inactiveReason: string | null = null;
         if (model.lifecycle_state === "legacy_unmigrated") inactiveReason = c("Skema siklus hidup belum dimigrasikan; status aktivasi dan bukti review versi terkini belum dapat dipastikan.", "The lifecycle schema has not been migrated, so activation and current review evidence cannot be confirmed.");
+        else if (!model.release_signature_verified) inactiveReason = c("Manifest rilis Ed25519 dari kunci tepercaya belum diverifikasi. Model hanya dapat disimpan atau dievaluasi; review dan aktivasi diblokir.", "No Ed25519 release manifest from a trusted key has been verified. The model can be retained or evaluated, but review and activation are blocked.");
+        else if (model.lifecycle_state === "approved" && !model.release_promoted) inactiveReason = c("Persetujuan sudah ada, tetapi artefak masih di staging. Operator harus mempromosikannya ke direktori rilis read-only sebelum aktivasi.", "The model is approved, but its artifact remains in staging. An operator must promote it to the read-only release directory before activation.");
         else if (model.lifecycle_state === "experimental") inactiveReason = c("Model masih eksperimental. Belum masuk katalog inferensi aktif; perlu evaluasi pada artefak ini, review independen, lalu aktivasi.", "This model is experimental and is not in the serving catalog. It needs evaluation on this artifact, independent review, and activation.");
         else if (model.lifecycle_state === "training") inactiveReason = c("Model masih berstatus pelatihan dan belum tersedia untuk inferensi.", "The model is still marked as training and is not available for inference.");
         else if (model.lifecycle_state === "evaluated") inactiveReason = c("Evaluasi sudah ada, tetapi model belum mendapat persetujuan reviewer independen dan belum diaktifkan.", "Evaluation exists, but the model has not received independent approval or been activated.");
@@ -588,10 +620,15 @@ export default function ModelRegistry() {
           [c("Default", "Default"), model.is_default ? c("Ya", "Yes") : c("Tidak", "No")],
           [c("Legacy", "Legacy"), model.is_legacy ? c("Diimpor dari model lama", "Imported from legacy store") : c("Tidak", "No")],
           [c("Diimpor oleh", "Imported by"), model.imported_by || c("Belum diketahui", "Unknown")],
+          [c("Manifest rilis", "Release manifest"), model.release_signature_verified ? c("Terverifikasi", "Verified") : c("Tidak ada / tidak tepercaya", "Missing / untrusted")],
+          [c("Kunci rilis", "Release key"), model.release_signing_key_id || "—"],
+          [c("Direktori rilis", "Release directory"), model.release_promoted ? c("Sudah dipromosikan", "Promoted") : c("Belum dipromosikan", "Not promoted")],
           [c("Diupload oleh", "Uploaded by"), model.uploaded_by || "—"],
           [c("Diupload", "Uploaded"), formatDate(model.uploaded_at)],
           [c("Diperbarui", "Updated"), formatDate(model.updated_at)],
           [c("Nama berkas", "Filename"), model.filename || "—"],
+          ["SHA-256", model.artifact_sha256 || "—"],
+          [c("Hash manifest", "Manifest hash"), model.release_manifest_sha256 || "—"],
         ];
         return (
           <div className="aoi-modal" role="dialog" aria-modal="true" aria-labelledby={"model-detail-" + model.id + "-title"}>

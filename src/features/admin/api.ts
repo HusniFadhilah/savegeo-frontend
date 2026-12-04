@@ -100,6 +100,7 @@ export const listModels = (modelType?: string) =>
 
 export const uploadModel = (payload: {
   file: File;
+  releaseManifestFile?: File | null;
   name: string;
   display_name: string;
   model_type: string;
@@ -109,6 +110,7 @@ export const uploadModel = (payload: {
 }) => {
   const fd = new FormData();
   fd.append("file", payload.file);
+  if (payload.releaseManifestFile) fd.append("release_manifest_file", payload.releaseManifestFile);
   fd.append("name", payload.name);
   fd.append("display_name", payload.display_name);
   fd.append("model_type", payload.model_type);
