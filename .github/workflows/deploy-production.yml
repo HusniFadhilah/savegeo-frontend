@@ -201,9 +201,15 @@ jobs:
 
       - name: Verify public proxy security headers
         run: |
-          node scripts/check-security-headers.mjs \
-            https://savegeo.len.co.id/api/live \
-            https://savegeo.len.co.id/
+          set -euo pipefail
+          for path in /api/live /; do
+            url="https://savegeo.len.co.id$path"
+            printf 'Checking public proxy headers: %s\n' "$url"
+            ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/deploy_key \
+              -p "$DEPLOY_SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+              "curl --fail --silent --show-error --http1.1 --max-time 20 -D - -o /dev/null '$url'" \
+              | node scripts/check-security-headers.mjs --stdin
+          done
 
       - name: Record production deployment
         run: |

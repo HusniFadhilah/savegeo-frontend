@@ -116,6 +116,20 @@ export async function fetchRawHeaders(urlText, timeoutMs = 15000) {
 }
 
 async function main(urls) {
+  if (urls[0] === "--stdin") {
+    let block = "";
+    for await (const chunk of process.stdin) block += chunk.toString("latin1");
+    const problems = analyseHeaderBlock(block);
+    if (problems.length) {
+      console.error(`FAIL security headers: ${problems.join("; ")}`);
+      process.exitCode = 1;
+    } else {
+      const status = parseHeaderBlock(block).statusLine;
+      console.log(`PASS security headers: ${status}; each required header is present once`);
+    }
+    return;
+  }
+
   if (urls.length === 0) {
     throw new Error("Pass one or more production HTTPS URLs to check");
   }
