@@ -199,6 +199,27 @@ jobs:
             curl --fail --silent --show-error --insecure --resolve "$health_resolve" "$FRONTEND_HEALTH_URL" >/dev/null
           fi
 
+      - name: Inspect proxy security header directives
+        run: |
+          set -o pipefail
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/deploy_key \
+            -p "$DEPLOY_SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "if command -v nginx >/dev/null 2>&1; then sudo nginx -T 2>/dev/null; fi" \
+            | awk '
+              function emit_config(    n, i, lines) {
+                if (file != "" && buffer ~ /server_name[^;]*savegeo[.]len[.]co[.]id/) {
+                  print file
+                  n = split(buffer, lines, "\n")
+                  for (i = 1; i <= n; i++) {
+                    if (tolower(lines[i]) ~ /server_name|add_header|proxy_hide_header|more_set_headers/) print lines[i]
+                  }
+                }
+              }
+              /^# configuration file / { emit_config(); file = $0; buffer = ""; next }
+              { buffer = buffer $0 "\n" }
+              END { emit_config() }
+            '
+
       - name: Verify public proxy security headers
         run: |
           set -euo pipefail
