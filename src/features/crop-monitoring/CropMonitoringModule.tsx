@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useAoiStore } from "@/hooks/useAoiStore";
 import { useFieldStore } from "@/hooks/useFieldStore";
 import { useI18nStore } from "@/hooks/useI18nStore";
+import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 import { ApiError } from "@/services/apiClient";
 import { retryAnalysisJob } from "@/services/analysisJobs";
 import { getCropMonitoringCommodities, getWeatherProviders, runCropMonitoring } from "./api";
@@ -81,6 +83,7 @@ function downloadTextFile(content: string, mimeType: string, filename: string) {
  */
 export default function CropMonitoringModule() {
   const t = useI18nStore((state) => state.t);
+  const c = useBilingualCopy();
   const [query] = useState(() => parseQuery(typeof window !== "undefined" ? window.location.search : ""));
   const aoi = useAoiStore((s) => s.aoi);
   const selectedField = useFieldStore((s) => s.selectedField);
@@ -214,18 +217,18 @@ export default function CropMonitoringModule() {
     }
   }
 
-  async function handleRetryFailedSections() {
+  async function handleRetryFailedSections(reportProgress: (percent: number) => void): Promise<boolean> {
     const payload = retryPayload;
     const sections = [...failedSections];
     const fieldId = selectedField?.id;
-    if (!payload || !sections.length || fieldId == null || running) return;
+    if (!payload || !sections.length || fieldId == null || running) return false;
     const generation = ++runGeneration.current;
     const current = () => runGeneration.current === generation && useFieldStore.getState().selectedField?.id === fieldId;
     setRunning(true);
-    setRunError(null);
-    setFailedSections([]);
-    setFailedJobIds({});
     setProgress(t("crop.progress.loading"));
+    let retryFailed = false;
+    const retryFailedSections: SubAnalysisKey[] = [];
+    const retryMessages: string[] = [];
     try {
       await progressiveRun(
         { ...payload, sub_analyses: sections },
@@ -236,25 +239,49 @@ export default function CropMonitoringModule() {
           const ids = [...new Set((request.sub_analyses ?? []).map((section) => failedJobIds[section]).filter((id): id is string => Boolean(id)))];
           const allSectionsHaveSameJob = Boolean(request.sub_analyses?.length) && request.sub_analyses?.every((section) => failedJobIds[section] === ids[0]);
           return ids.length === 1 && allSectionsHaveSameJob
-            ? retryAnalysisJob<CropMonitoringResult>(ids[0], { timeoutMs: 650_000 })
+            ? retryAnalysisJob<CropMonitoringResult>(ids[0], {
+                timeoutMs: 650_000,
+                onProgress: (value) => {
+                  const percent = value.percent ?? (value.total && value.completed != null ? value.completed / value.total * 100 : undefined);
+                  if (percent != null) reportProgress(percent);
+                },
+              })
             : runCropMonitoring(request);
         },
         setResult,
-        (finished, total) => setProgress(t("crop.progress.completed", { finished, total })),
+        (finished, total) => {
+          setProgress(t("crop.progress.completed", { finished, total }));
+          if (total) reportProgress(finished / total * 100);
+        },
         (retrySections, err) => {
+          retryFailed = true;
+          retryFailedSections.push(...retrySections);
           const message = err instanceof ApiError ? localizeCropMessage(err.message, t) ?? err.message : t("crop.runFailed");
-          setFailedSections((current) => [...new Set([...current, ...retrySections])]);
+          retryMessages.push(`${retrySections.map((section) => localizeCropSubAnalysis(section, t)).join(", ")}: ${message}`);
           const jobId = err instanceof ApiError && err.payload && typeof err.payload === "object"
             ? (err.payload as { job_id?: unknown }).job_id
             : undefined;
           if (typeof jobId === "string" && err instanceof ApiError && (err.status === 0 || err.status >= 500 || [408, 425, 429].includes(err.status))) {
             setFailedJobIds((current) => ({ ...current, ...Object.fromEntries(retrySections.map((section) => [section, jobId])) }));
           }
-          setRunError((previous) => [previous, `${retrySections.map((section) => localizeCropSubAnalysis(section, t)).join(", ")}: ${message}`].filter(Boolean).join("; "));
         },
         current,
         result,
       );
+      if (!current()) return false;
+      if (retryFailed) {
+        const failed = [...new Set(retryFailedSections)];
+        setFailedSections(failed);
+        setFailedJobIds((previous) => Object.fromEntries(Object.entries(previous).filter(([section]) => failed.includes(section as SubAnalysisKey))));
+        setRunError(retryMessages.join("; "));
+      } else {
+        window.setTimeout(() => {
+          setFailedSections([]);
+          setFailedJobIds({});
+          setRunError(null);
+        }, 1800);
+      }
+      return !retryFailed;
     } finally {
       if (current()) setRunning(false);
     }
@@ -455,10 +482,16 @@ export default function CropMonitoringModule() {
             <div className="alert alert-warning py-2 mt-2 small mb-0 d-flex align-items-start justify-content-between gap-2" role="alert">
               <span>{runError}</span>
               {failedSections.length > 0 && (
-                <button type="button" className="btn btn-sm btn-outline-warning text-nowrap" onClick={() => void handleRetryFailedSections()} disabled={running}>
-                  <i className={`bi ${running ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />
-                  {t("admin.retry")}
-                </button>
+                <RetryProgressButton
+                  className="btn btn-sm btn-outline-warning text-nowrap"
+                  onRetry={handleRetryFailedSections}
+                  disabled={running}
+                  label={t("admin.retry")}
+                  title={t("admin.retry")}
+                  successLabel={c("Selesai", "Done")}
+                  failureLabel={c("Gagal", "Failed")}
+                  estimateLabel={c("perkiraan", "estimate")}
+                />
               )}
             </div>
           )}

@@ -1,5 +1,5 @@
 import { AdminTableNumberCell, AdminTableNumberHeader } from "@/features/admin/components/AdminTableNumber";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { activateModel, deleteModel, evaluateModel, getModelLifecycle, requestModelReview, reviewModel, setDefaultModel, uploadModel } from "../api";
 import type { MlModel, ModelEvaluationResult } from "../types";
 import { useAdmin } from "../AdminContext";
@@ -88,8 +88,23 @@ export default function ModelRegistry() {
   const [splitMethod, setSplitMethod] = useState("spatial_holdout");
   const [evaluationBusy, setEvaluationBusy] = useState(false);
   const [evaluationResult, setEvaluationResult] = useState<ModelEvaluationResult | null>(null);
+  const [detailModel, setDetailModel] = useState<MlModel | null>(null);
   const [lifecycleDetail, setLifecycleDetail] = useState<Awaited<ReturnType<typeof getModelLifecycle>> | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!detailModel) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDetailModel(null);
+    };
+    document.body.classList.add("modal-open");
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.classList.remove("modal-open");
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [detailModel]);
 
   const validateFile = (f: File): string | null => {
     const lower = f.name.toLowerCase();
@@ -238,12 +253,16 @@ export default function ModelRegistry() {
     }
   };
 
-  const showLifecycle = async (id: number) => {
+  const showDetails = async (model: MlModel) => {
+    setDetailModel(model);
+    setLifecycleDetail(null);
+    setDetailError(null);
+    if (model.lifecycle_state === "legacy_unmigrated") return;
     setLifecycleBusy(true);
     try {
-      setLifecycleDetail(await getModelLifecycle(id));
+      setLifecycleDetail(await getModelLifecycle(model.id));
     } catch (err) {
-      notify(err instanceof Error ? err.message : c("Riwayat model gagal dimuat", "Could not load model history"), "e");
+      setDetailError(err instanceof Error ? err.message : c("Evaluasi dan riwayat model gagal dimuat", "Could not load model evaluation and history"));
     } finally {
       setLifecycleBusy(false);
     }
@@ -409,41 +428,6 @@ export default function ModelRegistry() {
             <button type="button" className="btn-sm" style={{ marginLeft: 8 }} onClick={() => setEvaluationResult(null)}>{c("Tutup", "Close")}</button>
           </div>
         )}
-        {lifecycleDetail && (
-          <div className="card" style={{ margin: "0.75rem 0", border: "1px solid var(--border-color, #dbe2ea)" }}>
-            <div className="card-header-custom">
-              <span>{c("Evaluasi dan review ·", "Evaluation and review ·")} {lifecycleDetail.model.display_name || lifecycleDetail.model.name}</span>
-              <button type="button" className="btn-sm" onClick={() => setLifecycleDetail(null)}>{c("Tutup", "Close")}</button>
-            </div>
-            <div className="card-body-custom">
-              {lifecycleDetail.model.metadata_json?.training_manifest != null && (
-                <details className="border rounded p-2 mb-2">
-                  <summary>{c("Manifest pelatihan yang dapat direproduksi", "Reproducible training manifest")}</summary>
-                  <pre className="small mt-2 mb-0" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                    {JSON.stringify(lifecycleDetail.model.metadata_json.training_manifest, null, 2)}
-                  </pre>
-                  {typeof lifecycleDetail.model.metadata_json.mlflow === "object" && lifecycleDetail.model.metadata_json.mlflow && (
-                    <div className="small mt-2">MLflow {c("run", "run")}: {String((lifecycleDetail.model.metadata_json.mlflow as Record<string, unknown>).run_id || c("tercatat", "recorded"))}</div>
-                  )}
-                </details>
-              )}
-              {lifecycleDetail.evaluations.length === 0 ? <p className="small text-muted">{c("Belum ada evaluasi.", "No evaluations yet.")}</p> : lifecycleDetail.evaluations.map((evaluation) => (
-                <div key={evaluation.id} className="border rounded p-2 mb-2">
-                  <strong>{evaluation.dataset_name}</strong> · {evaluation.metrics.sample_count} {c("baris", "rows")} · {evaluation.metrics.independent_group_count} {c("grup", "groups")}
-                  <div>{evaluation.metrics.metric_type === "classification" ? `Accuracy: ${(evaluation.metrics.accuracy ?? 0).toFixed(3)} · balanced accuracy: ${(evaluation.metrics.balanced_accuracy ?? 0).toFixed(3)}` : `R²: ${evaluation.metrics.r2 == null ? "tidak terdefinisi" : evaluation.metrics.r2.toFixed(3)} · RMSE: ${(evaluation.metrics.rmse ?? 0).toFixed(3)} · MAE: ${(evaluation.metrics.mae ?? 0).toFixed(3)} · bias: ${(evaluation.metrics.bias_prediction_minus_observed ?? 0).toFixed(3)}`}</div>
-                  <div className="small text-muted">{c("Sumber:", "Source:")} {evaluation.dataset_source || c("tidak dicantumkan", "not provided")} · {c("metode:", "method:")} {String(evaluation.manifest.evaluation_method || evaluation.manifest.split_method || "—")} · provenance: {String(evaluation.manifest.source_data_kind || evaluation.manifest.provenance_status || "—")}</div>
-                  <code className="small">SHA-256 data: {evaluation.dataset_sha256}</code>
-                </div>
-              ))}
-              <h4>{c("Catatan review", "Review notes")}</h4>
-              {lifecycleDetail.reviews.length === 0 ? <p className="small text-muted">{c("Belum ada keputusan review.", "No review decisions yet.")}</p> : lifecycleDetail.reviews.map((item) => (
-                <div key={item.id} className="border rounded p-2 mb-2"><strong>{item.decision}</strong> · {new Date(item.created_at).toLocaleString("id-ID")}<div>{item.reason}</div></div>
-              ))}
-              <div className="small text-warning-emphasis">{lifecycleDetail.model.metadata_json?.format === "gee_saved_ensemble" ? c("Label model ini berasal dari proxy raster dan evaluasi silang spasial; hasilnya bukan validasi lapangan. Reviewer perlu mempertimbangkan batas tersebut sebelum menyetujui aktivasi.", "This model is labelled using raster proxies and spatial cross-validation; it has not undergone field validation. Reviewers should account for this limitation before approving activation.") : c("Asal dataset dan daftar grup pelatihan merupakan deklarasi pengunggah/evaluator, belum diverifikasi secara independen.", "Dataset provenance and training-group lists are declared by the uploader/evaluator and have not been independently verified.")}</div>
-            </div>
-          </div>
-        )}
-
         <BulkTableToolbar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
           <button type="button" className="btn-sm danger" disabled={bulkBusy} onClick={handleBulkDelete}>
             <i className="bi bi-trash" /> {bulkBusy ? c("Mengarsipkan...", "Archiving...") : c("Arsipkan terpilih", "Archive selected")}
@@ -541,7 +525,7 @@ export default function ModelRegistry() {
                         </>}
                         {m.lifecycle_state === "approved" && <button type="button" className="btn-sm primary" disabled={busyId === m.id || bulkBusy} onClick={() => doActivate(m.id)}>{c("Aktifkan", "Activate")}</button>}
                         {m.lifecycle_state === "active" && !m.is_default && m.metadata_json?.format === "onnx" && <button type="button" className="btn-sm" disabled={busyId === m.id || bulkBusy} onClick={() => doSetDefault(m.id)}>{c("Jadikan default", "Set as default")}</button>}
-                        {!lifecycleUnavailable && <button type="button" className="btn-sm" disabled={lifecycleBusy} onClick={() => showLifecycle(m.id)}>{c("Riwayat", "History")}</button>}
+                        <button type="button" className="btn-sm" disabled={lifecycleBusy} onClick={() => void showDetails(m)}>{c("Detail", "Details")}</button>
                         <button
                           type="button"
                           className="btn-sm danger"
@@ -571,6 +555,123 @@ export default function ModelRegistry() {
           searchPlaceholder={c("Cari nama model, algoritma...", "Search model name or algorithm...")}
         />
       </div>
+      {detailModel && (() => {
+        const model = lifecycleDetail?.model ?? detailModel;
+        const metadata = model.metadata_json ?? {};
+        const evaluations = lifecycleDetail?.evaluations ?? [];
+        const reviews = lifecycleDetail?.reviews ?? [];
+        const currentEvaluation = evaluations.find((item) => item.artifact_sha256 === model.artifact_sha256);
+        const formatDate = (value?: string | null) => value ? new Date(value).toLocaleString("id-ID") : "—";
+        const showValue = (value: unknown) => typeof value === "object" && value !== null ? JSON.stringify(value) ?? "—" : String(value ?? "—");
+        const lifecycleLabels: Record<MlModel["lifecycle_state"], string> = {
+          experimental: c("Eksperimental", "Experimental"), training: c("Pelatihan", "Training"), evaluated: c("Dievaluasi", "Evaluated"),
+          review_pending: c("Menunggu review", "Review pending"), approved: c("Disetujui", "Approved"), active: c("Aktif", "Active"),
+          rejected: c("Ditolak", "Rejected"), archived: c("Diarsipkan", "Archived"), legacy_unmigrated: c("Legacy · siklus hidup belum dimigrasikan", "Legacy · lifecycle not migrated"),
+        };
+        let inactiveReason: string | null = null;
+        if (model.lifecycle_state === "legacy_unmigrated") inactiveReason = c("Skema siklus hidup belum dimigrasikan; status aktivasi dan bukti review versi terkini belum dapat dipastikan.", "The lifecycle schema has not been migrated, so activation and current review evidence cannot be confirmed.");
+        else if (model.lifecycle_state === "experimental") inactiveReason = c("Model masih eksperimental. Belum masuk katalog inferensi aktif; perlu evaluasi pada artefak ini, review independen, lalu aktivasi.", "This model is experimental and is not in the serving catalog. It needs evaluation on this artifact, independent review, and activation.");
+        else if (model.lifecycle_state === "training") inactiveReason = c("Model masih berstatus pelatihan dan belum tersedia untuk inferensi.", "The model is still marked as training and is not available for inference.");
+        else if (model.lifecycle_state === "evaluated") inactiveReason = c("Evaluasi sudah ada, tetapi model belum mendapat persetujuan reviewer independen dan belum diaktifkan.", "Evaluation exists, but the model has not received independent approval or been activated.");
+        else if (model.lifecycle_state === "review_pending") inactiveReason = c("Model menunggu keputusan review independen sebelum dapat diaktifkan.", "The model is waiting for an independent review decision before it can be activated.");
+        else if (model.lifecycle_state === "approved") inactiveReason = c("Model telah disetujui, tetapi belum diaktifkan.", "The model has been approved but has not been activated.");
+        else if (model.lifecycle_state === "rejected") inactiveReason = c("Model ditolak pada proses review dan tidak akan dipilih untuk inferensi.", "The model was rejected in review and will not be selected for inference.");
+        else if (model.lifecycle_state === "archived") inactiveReason = c("Model telah diarsipkan dan tidak dipilih untuk inferensi.", "The model is archived and is not selected for inference.");
+        else if (!model.is_active) inactiveReason = c("State katalog menyebut aktif, tetapi flag aktif tidak menyala; resolver tidak akan memilih model ini.", "The lifecycle state says active, but the active flag is off, so the resolver will not select this model.");
+        const columns: Array<[string, string]> = [
+          [c("Tipe", "Type"), model.model_type],
+          [c("Algoritma", "Algorithm"), formatAlgorithmName(model.algorithm)],
+          [c("Format", "Format"), showValue(metadata.format)],
+          [c("Ukuran", "Size"), model.file_size_kb ? Number(model.file_size_kb).toFixed(1) + " KB" : "—"],
+          [c("State", "State"), lifecycleLabels[model.lifecycle_state]],
+          [c("Flag aktif", "Active flag"), model.is_active ? c("Ya", "Yes") : c("Tidak", "No")],
+          [c("Default", "Default"), model.is_default ? c("Ya", "Yes") : c("Tidak", "No")],
+          [c("Legacy", "Legacy"), model.is_legacy ? c("Diimpor dari model lama", "Imported from legacy store") : c("Tidak", "No")],
+          [c("Diimpor oleh", "Imported by"), model.imported_by || c("Belum diketahui", "Unknown")],
+          [c("Diupload oleh", "Uploaded by"), model.uploaded_by || "—"],
+          [c("Diupload", "Uploaded"), formatDate(model.uploaded_at)],
+          [c("Diperbarui", "Updated"), formatDate(model.updated_at)],
+          [c("Nama berkas", "Filename"), model.filename || "—"],
+        ];
+        return (
+          <div className="aoi-modal" role="dialog" aria-modal="true" aria-labelledby={"model-detail-" + model.id + "-title"}>
+            <div className="aoi-modal-backdrop" onClick={() => setDetailModel(null)} />
+            <div className="aoi-modal-dialog" style={{ width: "min(920px, 96vw)" }}>
+              <div className="aoi-modal-header">
+                <div>
+                  <span className="aoi-modal-eyebrow">{c("Detail model ML", "Machine-learning model details")}</span>
+                  <h2 id={"model-detail-" + model.id + "-title"}>{model.display_name || model.name}</h2>
+                  <p>{model.name} · {model.version ? "v" + model.version : c("versi tidak dicatat", "version not recorded")}</p>
+                </div>
+                <button type="button" className="aoi-modal-close" onClick={() => setDetailModel(null)} aria-label={c("Tutup detail", "Close details")}>
+                  <i className="bi bi-x-lg" />
+                </button>
+              </div>
+              <div className="aoi-modal-body" style={{ padding: 18 }}>
+                {detailError && <div className="alert alert-warning" role="alert">{c("Metadata dasar ditampilkan, tetapi evaluasi dan riwayat gagal dimuat:", "Basic metadata is shown, but evaluation and history could not be loaded:")} {detailError}</div>}
+                {lifecycleBusy && <p className="text-muted">{c("Memuat evaluasi dan riwayat…", "Loading evaluations and history…")}</p>}
+                <section className={"alert " + (inactiveReason ? "alert-warning" : "alert-success")} aria-live="polite">
+                  <strong>{model.lifecycle_state === "legacy_unmigrated" ? c("Status pemakaian belum dapat dipastikan", "Usage status cannot be confirmed") : inactiveReason ? c("Tidak aktif untuk inferensi", "Not active for inference") : c("Aktif di katalog model", "Active in the model catalog")}</strong>
+                  <div className="small mt-1">{inactiveReason ?? c("State dan flag aktif menyatakan model ini aktif. Data registry tidak mencatat jumlah pemanggilan, sehingga tidak dapat memastikan apakah pernah dipilih pada suatu analisis. Saat runtime tetap diperiksa kecocokan bukti review dan artefak.", "The lifecycle state and active flag mark this model active. The registry does not record invocation counts, so it cannot confirm whether a particular analysis selected it. Runtime still checks review evidence and artifact integrity.")}</div>
+                  {model.is_legacy && <div className="small mt-1">{c("Flag Legacy menandakan model diimpor dari penyimpanan model lama; flag ini sendiri bukan status aktif.", "The Legacy flag marks a model imported from the old model store; by itself, it does not mean the model is active.")}</div>}
+                  {model.lifecycle_state === "active" && model.is_active && metadata.format === "gee_saved_ensemble" && <div className="small mt-1">{c("Ensemble ini hanya dapat dipilih pada dataset referensi dan tahun/cakupan kalibrasi yang kompatibel.", "This ensemble can only be selected for compatible reference datasets and its calibration year and geographic coverage.")}</div>}
+                </section>
+
+                <div className="row g-2 mb-3">
+                  {columns.map(([label, value]) => <div className="col-6 col-md-4" key={label}>
+                    <div className="border rounded p-2 h-100 bg-white"><div className="small text-muted">{label}</div><div className="small fw-semibold" style={{ overflowWrap: "anywhere" }}>{value}</div></div>
+                  </div>)}
+                </div>
+                {model.description && <p>{model.description}</p>}
+
+                <section className="border rounded bg-white p-3 mb-3">
+                  <h3 className="h6">{c("Metrik pelatihan", "Training metrics")}</h3>
+                  {Object.entries(model.metrics ?? {}).length ? <div className="row g-2">{Object.entries(model.metrics ?? {}).map(([key, value]) => <div className="col-6 col-md-4" key={key}><span className="small text-muted">{key}</span><div className="small fw-semibold">{showValue(value)}</div></div>)}</div> : <p className="small text-muted mb-0">{c("Metrik pelatihan tidak tersedia.", "Training metrics are not available.")}</p>}
+                  {model.artifact_sha256 && <div className="small mt-2">SHA-256 {c("artefak", "artifact")}: <code style={{ overflowWrap: "anywhere" }}>{model.artifact_sha256}</code></div>}
+                </section>
+
+                <section className="border rounded bg-white p-3 mb-3">
+                  <h3 className="h6">{c("Fitur model", "Model features")} ({model.feature_names?.length ?? 0})</h3>
+                  {model.feature_names?.length ? <div className="d-flex flex-wrap gap-1">{model.feature_names.map((feature) => <span className="badge text-bg-light border" key={feature}>{feature}</span>)}</div> : <p className="small text-muted mb-0">{c("Daftar fitur tidak dicatat.", "Feature list was not recorded.")}</p>}
+                </section>
+
+                <section className="border rounded bg-white p-3 mb-3">
+                  <h3 className="h6">{c("Evaluasi holdout", "Holdout evaluations")}</h3>
+                  {!lifecycleDetail ? <p className="small text-muted mb-0">{model.lifecycle_state === "legacy_unmigrated" ? c("Riwayat tidak tersedia sebelum skema siklus hidup dimigrasikan.", "Evaluation history is unavailable until the lifecycle schema is migrated.") : c("Belum ada evaluasi tersimpan untuk ditampilkan.", "No saved evaluation is available to display yet.")}</p> : evaluations.length === 0 ? <p className="small text-muted mb-0">{c("Belum ada evaluasi tersimpan.", "No saved evaluations.")}</p> : <div className="d-grid gap-2">{evaluations.map((evaluation) => <article className="border rounded p-2" key={evaluation.id}>
+                    <strong>{evaluation.dataset_name}</strong> · {evaluation.metrics.sample_count} {c("baris", "rows")} · {evaluation.metrics.independent_group_count} {c("grup independen", "independent groups")}
+                    <div className="small mt-1">{evaluation.metrics.metric_type === "classification" ? "Accuracy " + (evaluation.metrics.accuracy ?? 0).toFixed(3) + " · balanced accuracy " + (evaluation.metrics.balanced_accuracy ?? 0).toFixed(3) : "R² " + (evaluation.metrics.r2 == null ? "—" : evaluation.metrics.r2.toFixed(3)) + " · RMSE " + (evaluation.metrics.rmse ?? 0).toFixed(3) + " · MAE " + (evaluation.metrics.mae ?? 0).toFixed(3) + " · bias " + (evaluation.metrics.bias_prediction_minus_observed ?? 0).toFixed(3)}</div>
+                    <div className="small text-muted">{c("Sumber:", "Source:")} {evaluation.dataset_source || "—"} · {c("metode:", "method:")} {String(evaluation.manifest.evaluation_method || evaluation.manifest.split_method || "—")} · {formatDate(evaluation.created_at)}</div>
+                    {evaluation.artifact_sha256 === model.artifact_sha256 && <span className="badge text-bg-success mt-1">{c("Untuk artefak saat ini", "For current artifact")}</span>}
+                  </article>)}</div>}
+                </section>
+
+                <section className="border rounded bg-white p-3 mb-3">
+                  <h3 className="h6">{c("Review", "Reviews")}</h3>
+                  {!lifecycleDetail ? <p className="small text-muted mb-0">{c("Catatan review belum dapat dimuat.", "Review notes could not be loaded.")}</p> : reviews.length === 0 ? <p className="small text-muted mb-0">{c("Belum ada keputusan review.", "No review decisions.")}</p> : <div className="d-grid gap-2">{reviews.map((review) => <article className="border rounded p-2" key={review.id}>
+                    <strong>{review.decision}</strong> · {formatDate(review.created_at)}
+                    <div className="small">{review.reason}</div>
+                    {review.evaluation_id === currentEvaluation?.id && review.artifact_sha256 === model.artifact_sha256 && <span className={"badge mt-1 " + (review.decision === "approved" ? "text-bg-success" : "text-bg-secondary")}>{c("Terkait evaluasi dan artefak saat ini", "Linked to current evaluation and artifact")}</span>}
+                  </article>)}</div>}
+                </section>
+
+                {metadata.training_manifest != null && <details className="border rounded bg-white p-3 mb-3">
+                  <summary>{c("Manifest pelatihan", "Training manifest")}</summary>
+                  <pre className="small mt-2 mb-0" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(metadata.training_manifest, null, 2)}</pre>
+                </details>}
+                <details className="border rounded bg-white p-3">
+                  <summary>{c("Metadata lengkap", "Full model metadata")}</summary>
+                  <pre className="small mt-2 mb-0" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(metadata, null, 2)}</pre>
+                </details>
+                {metadata.format === "gee_saved_ensemble" && <p className="small text-warning-emphasis mt-3 mb-0">{c("Model ini dilatih terhadap label proxy raster; evaluasi silang spasialnya tidak sama dengan validasi menggunakan data lapangan.", "This model was trained from raster proxy labels; spatial cross-validation is not equivalent to validation against field data.")}</p>}
+              </div>
+              <div className="aoi-modal-footer">
+                <div className="aoi-modal-status"><i className="bi bi-info-circle" /><span>{c("Katalog ini tidak merekam jumlah pemakaian per analisis.", "This catalog does not record invocation counts per analysis.")}</span></div>
+                <div className="aoi-modal-actions"><button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setDetailModel(null)}>{c("Tutup", "Close")}</button></div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

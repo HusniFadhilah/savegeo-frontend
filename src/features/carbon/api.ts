@@ -144,6 +144,10 @@ export interface CarbonSegmentationModelStatus {
   sensor_modes_evaluated: string[];
   validation: { type: string; metrics: Record<string, unknown> | null; holdout: unknown };
   availability_reason: string;
+  inference_mode?: string;
+  resolution_m?: number;
+  coverage?: string;
+  source_url?: string;
 }
 
 export async function listCarbonSegmentationModels(): Promise<CarbonSegmentationModelStatus[]> {

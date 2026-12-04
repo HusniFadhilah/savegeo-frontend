@@ -17,6 +17,7 @@ import type {
   CarbonReferenceDatasetOption,
   ClipMode,
 } from "@/features/carbon/types";
+import type { LandCoverResult } from "@/features/landcover/types";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import InfoTip from "@/components/ui/InfoTip";
 import CarbonSegmentationStatusPanel from "./CarbonSegmentationStatusPanel";
@@ -29,6 +30,10 @@ interface Props {
   onModelSelect: (model: CarbonModelListItem | null) => void;
   directLoadEnabled: boolean;
   onDirectLoadChange: (enabled: boolean) => void;
+  hasAoi: boolean;
+  canRunDynamicWorld: boolean;
+  onRunDynamicWorld: (confidenceThreshold: number) => Promise<LandCoverResult>;
+  onLandCoverResult: (result: LandCoverResult) => void;
 }
 
 function modelBadge(model: CarbonModelListItem, t: (key: string) => string): string {
@@ -222,6 +227,10 @@ export default function CarbonParamsPanel({
   onModelSelect,
   directLoadEnabled,
   onDirectLoadChange,
+  hasAoi,
+  canRunDynamicWorld,
+  onRunDynamicWorld,
+  onLandCoverResult,
 }: Props) {
   const t = useI18nStore((s) => s.t);
   const language = useI18nStore((s) => s.language);
@@ -710,7 +719,13 @@ export default function CarbonParamsPanel({
         )}
       </div>
 
-      {analysisMode !== "global" && <CarbonSegmentationStatusPanel />}
+      {analysisMode !== "global" && <CarbonSegmentationStatusPanel
+        hasAoi={hasAoi}
+        canRunDynamicWorld={canRunDynamicWorld}
+        analysisYear={params.year}
+        onRunDynamicWorld={onRunDynamicWorld}
+        onResultReady={onLandCoverResult}
+      />}
       {analysisMode !== "global" && <CarbonCalibrationPanel params={params} selectedModel={selectedModel} onParamsChange={onParamsChange} />}
 
       {(analysisMode !== "model" || !isGraniteHlsModel) && <div className="mb-3">

@@ -6,6 +6,7 @@ import BasemapSwitcher from "@/components/map/BasemapSwitcher";
 import AoiDrawingTools from "@/components/map/AoiDrawingTools";
 import { useAoiStore } from "@/hooks/useAoiStore";
 import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 import { areaKm2, boundsFromGeoJSON } from "@/features/carbon/lib/geo";
 import MapLegend from "@/components/map/MapLegend";
 import { ApiError } from "@/services/apiClient";
@@ -115,62 +116,74 @@ export default function DisasterModule() {
     return fallback;
   }
 
-  async function handleLoadSources() {
+  async function handleLoadSources(retrying = false): Promise<boolean> {
     setSourcesLoading(true);
-    setSourcesError(null);
+    if (!retrying) setSourcesError(null);
     try {
       const res = await fetchDisasterSources();
       setSources(res);
+      if (retrying) window.setTimeout(() => setSourcesError(null), 1800);
+      return true;
     } catch (err) {
       setSourcesError(errorMessage(err, "Terjadi kesalahan jaringan saat memuat sumber resmi."));
+      return false;
     } finally {
       setSourcesLoading(false);
     }
   }
 
-  async function handleLoadBmkg() {
+  async function handleLoadBmkg(retrying = false): Promise<boolean> {
     setAlertsLoading(true);
-    setAlertsError(null);
+    if (!retrying) setAlertsError(null);
     try {
       const res = await fetchBmkgAlerts(20);
       setAlerts(res.alerts ?? []);
+      if (retrying) window.setTimeout(() => setAlertsError(null), 1800);
+      return true;
     } catch (err) {
       setAlertsError(errorMessage(err, "Terjadi kesalahan jaringan saat memuat peringatan BMKG."));
+      return false;
     } finally {
       setAlertsLoading(false);
     }
   }
 
-  async function handleLoadDem() {
+  async function handleLoadDem(retrying = false): Promise<boolean> {
     if (!aoi) {
       setDemError("Gambar AOI (poligon/kotak) di peta sebelum memuat DEM.");
-      return;
+      return false;
     }
     setLastAnalysis("dem");
     setEventResult(null);
     setDemLoading(true);
-    setDemError(null);
+    if (!retrying) setDemError(null);
     try {
       const res = await analyzeDemSlope({ aoi: toAoiPayload(aoi), scale: 90 });
       setDemResult(res);
+      if (retrying) window.setTimeout(() => setDemError(null), 1800);
+      return true;
     } catch (err) {
       setDemError(errorMessage(err, "Terjadi kesalahan jaringan saat memuat DEM."));
+      return false;
     } finally {
       setDemLoading(false);
     }
   }
 
-  async function handleRetryEvent() {
+  async function handleRetryEvent(retrying = false): Promise<boolean> {
     const request = retryEventRequest;
-    if (!request || eventLoading) return;
+    if (!request || eventLoading) return false;
     setEventLoading(true);
-    setEventError(null);
+    if (!retrying) setEventError(null);
     try {
       const res = await analyzeDisasterEvent(request);
       if (!res.success || !res.tile_url) throw new Error("Backend tidak menyediakan layer hasil analisis.");
       setEventResult(res);
+      if (retrying) window.setTimeout(() => setEventError(null), 1800);
+      return true;
     } catch (error) {
       setEventError(errorMessage(error, "Analisis bencana gagal. Periksa tanggal dan ketersediaan data."));
+      return false;
     } finally {
       setEventLoading(false);
     }
@@ -312,21 +325,21 @@ export default function DisasterModule() {
             <AoiStatusCard aoi={aoi} />
             <button
               className="btn btn-outline-primary w-100 mt-2"
-              onClick={handleLoadSources}
+              onClick={() => void handleLoadSources()}
               disabled={anyLoading}
             >
               <i className="bi bi-database-fill" /> {c("Muat sumber resmi", "Load official sources")}
             </button>
             <button
               className="btn btn-outline-info w-100 mt-2"
-              onClick={handleLoadBmkg}
+              onClick={() => void handleLoadBmkg()}
               disabled={anyLoading}
             >
               <i className="bi bi-cloud-rain-heavy-fill" /> {c("Peringatan BMKG", "BMKG alerts")}
             </button>
             <button
               className="btn btn-outline-secondary w-100 mt-2"
-              onClick={handleLoadDem}
+              onClick={() => void handleLoadDem()}
               disabled={anyLoading}
             >
               <i className="bi bi-triangle-fill" /> {c("Layer kemiringan DEM", "DEM slope layer")}
@@ -338,15 +351,15 @@ export default function DisasterModule() {
         </div>
 
         <div className="col-lg-9">
-          <SourceStatusPanel loading={sourcesLoading} error={sourcesError} sources={sources} onRetry={() => void handleLoadSources()} />
-          <BmkgAlerts loading={alertsLoading} error={alertsError} alerts={alerts} onRetry={() => void handleLoadBmkg()} />
-          <DemSlopeControls loading={demLoading} error={demError} result={demResult} onRetry={() => void handleLoadDem()} />
+          <SourceStatusPanel loading={sourcesLoading} error={sourcesError} sources={sources} onRetry={() => handleLoadSources(true)} />
+          <BmkgAlerts loading={alertsLoading} error={alertsError} alerts={alerts} onRetry={() => handleLoadBmkg(true)} />
+          <DemSlopeControls loading={demLoading} error={demError} result={demResult} onRetry={() => handleLoadDem(true)} />
 
           {eventLoading && <p role="status">{c("Analisis bencana sedang diproses oleh backend.", "The backend is processing the disaster analysis.")}</p>}
           {eventError && (
             <p role="alert" className="text-danger d-flex align-items-center gap-2">
               <span>{eventError}</span>
-              {retryEventRequest && <button type="button" className="btn btn-sm btn-outline-danger" disabled={eventLoading} onClick={() => void handleRetryEvent()}><i className={`bi ${eventLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{c("Coba lagi", "Try again")}</button>}
+              {retryEventRequest && <RetryProgressButton className="btn btn-sm btn-outline-danger" disabled={eventLoading} onRetry={() => handleRetryEvent(true)} label={c("Coba lagi", "Try again")} title={c("Coba lagi analisis bencana", "Retry the disaster analysis")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} />}
             </p>
           )}
           {eventResult && (

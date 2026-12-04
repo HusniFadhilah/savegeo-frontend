@@ -4,6 +4,8 @@ import { apiClient } from "@/services/apiClient";
 import { retryAnalysisJob, runAnalysisJob } from "@/services/analysisJobs";
 import { ApiError } from "@/services/apiClient";
 import { useI18nStore } from "@/hooks/useI18nStore";
+import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 import { localizeCropMessage } from "../utils";
 import type { AoiPayload } from "@/features/carbon/lib/geo";
 import type { CarbonResult } from "@/features/carbon/types";
@@ -20,6 +22,7 @@ const number = (value?: number | null, locale = "id-ID") => value == null ? "—
 
 export default function ModisProductivityPanel({ aoi, fieldName, results, onResult }: Props) {
   const t = useI18nStore((state) => state.t);
+  const c = useBilingualCopy();
   const language = useI18nStore((state) => state.language);
   const numberLocale = language === "id" ? "id-ID" : "en-US";
   const [years, setYears] = useState<number[]>([]);
@@ -44,17 +47,17 @@ export default function ModisProductivityPanel({ aoi, fieldName, results, onResu
 
   const toggle = (metric: string) => setMetrics((current) => current.includes(metric) ? current.filter((item) => item !== metric) : [...current, metric]);
 
-  async function run(onlyFailed = false) {
+  async function run(onlyFailed = false, reportProgress?: (percent: number) => void): Promise<boolean> {
     if (!aoi) {
       setError(t("crop.modis.aoiRequired"));
-      return;
+      return false;
     }
     if (!metrics.length) {
       setError(t("crop.modis.productRequired"));
-      return;
+      return false;
     }
     setBusy(true);
-    setError(null);
+    if (!onlyFailed) setError(null);
     if (!onlyFailed) {
       setFailedMetrics([]);
       setFailedJobIds({});
@@ -62,11 +65,16 @@ export default function ModisProductivityPanel({ aoi, fieldName, results, onResu
     const failures: string[] = [];
     const failureMetrics: string[] = [];
     const requestedMetrics = onlyFailed ? failedMetrics : metrics;
+    let finishedMetrics = 0;
     await Promise.all(requestedMetrics.map(async (metric) => {
       try {
+        const onProgress = (value: { percent?: number; completed?: number; total?: number }) => {
+          const percent = value.percent ?? (value.total && value.completed != null ? value.completed / value.total * 100 : undefined);
+          if (percent != null) reportProgress?.(percent / requestedMetrics.length + finishedMetrics / requestedMetrics.length * 100);
+        };
         const result = onlyFailed && failedJobIds[metric]
-          ? await retryAnalysisJob<CarbonResult>(failedJobIds[metric], { timeoutMs: 1800000 })
-          : await runAnalysisJob<CarbonResult>("carbon", { extension: metric, aoi, year }, { timeoutMs: 1800000 });
+          ? await retryAnalysisJob<CarbonResult>(failedJobIds[metric], { timeoutMs: 1800000, onProgress })
+          : await runAnalysisJob<CarbonResult>("carbon", { extension: metric, aoi, year }, { timeoutMs: 1800000, onProgress });
         onResult(metric, result);
       } catch (reason) {
         failureMetrics.push(metric);
@@ -77,12 +85,21 @@ export default function ModisProductivityPanel({ aoi, fieldName, results, onResu
         if (typeof jobId === "string" && reason instanceof ApiError && (reason.status === 0 || reason.status >= 500 || [408, 425, 429].includes(reason.status))) {
           setFailedJobIds((current) => ({ ...current, [metric]: jobId }));
         }
+      } finally {
+        finishedMetrics += 1;
+        reportProgress?.(finishedMetrics / requestedMetrics.length * 100);
       }
     }));
-    setFailedMetrics(failureMetrics);
+    if (failures.length) setFailedMetrics(failureMetrics);
+    else if (onlyFailed) window.setTimeout(() => setFailedMetrics([]), 1800);
+    else setFailedMetrics([]);
     if (failures.length) setError(failures.join("; "));
-    else setFailedJobIds({});
+    else {
+      setFailedJobIds({});
+      if (onlyFailed) window.setTimeout(() => setError(null), 1800);
+    }
     setBusy(false);
+    return failures.length === 0;
   }
 
   return (
@@ -109,7 +126,7 @@ export default function ModisProductivityPanel({ aoi, fieldName, results, onResu
           {busy ? <><span className="spinner-border spinner-border-sm me-1" /> {t("crop.modis.processing")}</> : <><i className="bi bi-play-fill me-1" /> {t("crop.runShort")}</>}
         </button>
       </div>
-      {error && <div className="alert alert-warning py-2 mt-3 mb-0 small d-flex align-items-start justify-content-between gap-2" role="alert"><span>{error}</span>{failedMetrics.length > 0 && <button type="button" className="btn btn-sm btn-outline-warning text-nowrap" disabled={busy} onClick={() => void run(true)}><i className={`bi ${busy ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button>}</div>}
+      {error && <div className="alert alert-warning py-2 mt-3 mb-0 small d-flex align-items-start justify-content-between gap-2" role="alert"><span>{error}</span>{failedMetrics.length > 0 && <RetryProgressButton className="btn btn-sm btn-outline-warning text-nowrap" disabled={busy} onRetry={(reportProgress) => run(true, reportProgress)} label={t("admin.retry")} title={t("admin.retry")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} />}</div>}
       {Object.entries(results).map(([key, result]) => (
         <div className="cm-modis-productivity__result" key={key}>
           <div><span>{key.toUpperCase()} · {year}</span><strong>{number(result.carbon_estimated.statistics?.mean, numberLocale)} {result.carbon_estimated.unit || t("crop.modis.defaultUnit")}</strong></div>

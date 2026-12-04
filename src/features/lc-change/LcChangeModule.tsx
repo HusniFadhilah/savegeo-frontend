@@ -8,6 +8,7 @@ import { ApiError } from "@/services/apiClient";
 import { retryAnalysisJob } from "@/services/analysisJobs";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import InfoTip from "@/components/ui/InfoTip";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 import AoiPickerModal from "@/components/map/AoiPickerModal";
 import { analyzeLandCoverChangeMap, analyzeLandCoverYear, analyzeLandCoverTransition } from "./api";
 import { fetchLandCoverDatasets } from "@/features/landcover/api";
@@ -43,6 +44,21 @@ type Tab = "matrix" | "netchange" | "timeseries" | "maps" | "hotspot" | "fusion"
 
 /** Soft warning threshold - see same constant in carbon/components/AoiPanel.tsx for rationale. */
 const AOI_TIMEOUT_RISK_KM2 = 500;
+
+async function waitForRetryCompletion(readBusy: () => boolean, readError: () => string | null, previousError: string | null) {
+  let sawBusy = false;
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < 10 * 60_000) {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    sawBusy ||= readBusy();
+    if (sawBusy && !readBusy()) {
+      const currentError = readError();
+      return currentError === previousError || !currentError;
+    }
+    if (!sawBusy && Date.now() - startedAt > 1_500) return false;
+  }
+  return false;
+}
 
 /**
  * "Mode Tanggal Analisis" (Tahun/Bulan/Tanggal) - 3 mockups the user provided.
@@ -172,7 +188,28 @@ export default function LcChangeModule() {
   const [transitionLoading, setTransitionLoading] = useState(false);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [transitionRetryCount, setTransitionRetryCount] = useState(0);
+  const transitionRetryRef = useRef(transitionRetryCount);
+  const changeMapLoadingRef = useRef(changeMapLoading);
+  const changeMapErrorRef = useRef(changeMapError);
+  const transitionLoadingRef = useRef(transitionLoading);
+  const transitionErrorRef = useRef(transitionError);
+  changeMapLoadingRef.current = changeMapLoading;
+  changeMapErrorRef.current = changeMapError;
+  transitionLoadingRef.current = transitionLoading;
+  transitionErrorRef.current = transitionError;
   const runGeneration = useRef(0);
+
+  async function retryTransition() {
+    const previousError = transitionErrorRef.current;
+    setTransitionRetryCount((count) => count + 1);
+    return waitForRetryCompletion(() => transitionLoadingRef.current, () => transitionErrorRef.current, previousError);
+  }
+
+  async function retryChangeMap() {
+    const previousError = changeMapErrorRef.current;
+    setChangeMapRetryCount((count) => count + 1);
+    return waitForRetryCompletion(() => changeMapLoadingRef.current, () => changeMapErrorRef.current, previousError);
+  }
 
   useEffect(() => {
     if (
@@ -371,8 +408,12 @@ export default function LcChangeModule() {
   });
   useEffect(() => {
     let cancelled = false;
-    setTrans(null);
-    setTransitionError(null);
+    const isRetry = transitionRetryRef.current !== transitionRetryCount;
+    transitionRetryRef.current = transitionRetryCount;
+    if (!isRetry) {
+      setTrans(null);
+      setTransitionError(null);
+    }
     setTransitionLoading(false);
     if (
       completedAnalysisSignature !== analysisSignature ||
@@ -404,7 +445,10 @@ export default function LcChangeModule() {
         : {}),
     })
       .then((result) => {
-        if (!cancelled) setTrans(result);
+        if (!cancelled) {
+          setTrans(result);
+          if (isRetry) window.setTimeout(() => setTransitionError(null), 1800);
+        }
       })
       .catch((error: unknown) => {
         if (!cancelled)
@@ -440,7 +484,6 @@ export default function LcChangeModule() {
     }
     let cancelled = false;
     setChangeMapLoading(true);
-    setChangeMapError(null);
     analyzeLandCoverChangeMap({
       aoi: { geojson: aoi },
       dataset,
@@ -465,6 +508,7 @@ export default function LcChangeModule() {
       .then((data) => {
         if (cancelled) return;
         setChangeMapCache((prev) => ({ ...prev, [changeMapCacheKey]: data }));
+        window.setTimeout(() => setChangeMapError(null), 1800);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -534,11 +578,11 @@ export default function LcChangeModule() {
     dwProbabilityThreshold,
   ]);
 
-  const runAnalysis = useCallback(async (onlyFailedYears = false) => {
+  const runAnalysis = useCallback(async (onlyFailedYears = false, reportProgress?: (percent: number) => void) => {
     const generation = runGeneration.current;
     if (!aoi) {
       setRunError(t("lc.run.drawAoiFirst"));
-      return;
+      return false;
     }
     const uniqueYears = [...new Set(years)]
       .sort((a, b) => a - b)
@@ -552,17 +596,17 @@ export default function LcChangeModule() {
           ? t("lc.run.dateRangeNeedsTwoYears")
           : t("lc.run.selectTwoYears"),
       );
-      return;
+      return false;
     }
 
     const yearsToRun = onlyFailedYears
       ? retryYears.filter((year) => uniqueYears.includes(year))
       : uniqueYears;
-    if (!yearsToRun.length) return;
+    if (!yearsToRun.length) return false;
 
-    setRunError(null);
+    if (!onlyFailedYears) setRunError(null);
     setRunning(true);
-    setRetryYears([]);
+    if (!onlyFailedYears) setRetryYears([]);
     if (!onlyFailedYears) setChangeMapCache({});
     setChangeMapError(null);
     if (!onlyFailedYears) {
@@ -593,7 +637,13 @@ export default function LcChangeModule() {
             };
             const savedJobId = onlyFailedYears ? retryJobIds[year] : undefined;
             const res = savedJobId
-              ? await retryAnalysisJob<Awaited<ReturnType<typeof analyzeLandCoverYear>>>(savedJobId, { timeoutMs: 650_000 })
+              ? await retryAnalysisJob<Awaited<ReturnType<typeof analyzeLandCoverYear>>>(savedJobId, {
+                  timeoutMs: 650_000,
+                  onProgress: (progress) => {
+                    const percent = progress.percent ?? (progress.total && progress.completed != null ? progress.completed / progress.total * 100 : undefined);
+                    if (percent != null) reportProgress?.((processedYears + percent / 100) / yearsToRun.length * 100);
+                  },
+                })
               : await analyzeLandCoverYear(request);
             const bucket = res[dataset];
             if (bucket?.classes) {
@@ -621,6 +671,7 @@ export default function LcChangeModule() {
                 Math.round((processedYears / yearsToRun.length) * 85) + 5,
                 t("lc.analysisProgress.yearsProcessed", { processed: processedYears, total: yearsToRun.length }),
               );
+              reportProgress?.(processedYears / yearsToRun.length * 100);
             }
           }
         }),
@@ -628,14 +679,16 @@ export default function LcChangeModule() {
     }
     hideLoading();
     setRunning(false);
-    if (generation !== runGeneration.current) return;
+    if (generation !== runGeneration.current) return false;
 
     const successYears = Object.keys(collected)
       .map(Number)
       .sort((a, b) => a - b);
     failedYears.sort((a, b) => a.year - b.year);
     setYearData(collected);
-    setRetryYears(failedYears.map(({ year }) => year));
+    if (failedYears.length) setRetryYears(failedYears.map(({ year }) => year));
+    else if (onlyFailedYears) window.setTimeout(() => setRetryYears([]), 1800);
+    else setRetryYears([]);
     setRetryJobIds(Object.fromEntries(failedYears.flatMap(({ year, jobId }) => jobId ? [[year, jobId] as const] : [])));
     if (successYears.length < 2) {
       const detail = failedYears.map(({ year, message }) => `${year}: ${message}`).join(" | ");
@@ -644,17 +697,20 @@ export default function LcChangeModule() {
           ? `Minimal 2 tahun harus berhasil. ${detail}`
           : "Data tidak cukup (minimal 2 tahun berhasil). Coba ubah parameter.",
       );
-      return;
+      return false;
     }
     if (failedYears.length) {
       const detail = failedYears.map(({ year, message }) => `${year}: ${message}`).join(" | ");
       setRunError(`Sebagian tahun berhasil, tetapi ${detail}`);
+    } else if (onlyFailedYears) {
+      window.setTimeout(() => setRunError(null), 1800);
     }
     setCompletedAnalysisSignature(analysisSignature);
     setActiveYears(successYears);
     setPeriodFromYear(successYears[0]);
     setPeriodToYear(successYears[successYears.length - 1]);
     setTab("matrix");
+    return failedYears.length === 0;
   }, [
     analysisSignature,
     aoi,
@@ -1106,10 +1162,7 @@ export default function LcChangeModule() {
               <div className="alert alert-danger py-2 mb-2 d-flex align-items-start justify-content-between gap-2" style={{ fontSize: ".8rem" }} role="alert">
                 <span>{runError}</span>
                 {retryYears.length > 0 && (
-                  <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={running} onClick={() => void runAnalysis(true)}>
-                    <i className={`bi ${running ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />
-                    {t("admin.retry")}
-                  </button>
+                  <RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={running} onRetry={(reportProgress) => runAnalysis(true, reportProgress)} label={t("admin.retry")} title={copy("Coba ulang hanya tahun yang gagal", "Retry only the failed years")} successLabel={copy("Selesai", "Done")} failureLabel={copy("Gagal", "Failed")} estimateLabel={copy("perkiraan", "estimate")} />
                 )}
               </div>
             )}
@@ -1348,7 +1401,7 @@ export default function LcChangeModule() {
                   {transitionError && (
                     <div role="alert" className="alert alert-danger d-flex align-items-center justify-content-between gap-2">
                       <span>{transitionError}</span>
-                      <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={transitionLoading} onClick={() => setTransitionRetryCount((count) => count + 1)}><i className={`bi ${transitionLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button>
+                      <RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={transitionLoading} onRetry={retryTransition} label={t("admin.retry")} title={copy("Coba lagi menghitung transisi", "Retry transition calculation")} successLabel={copy("Selesai", "Done")} failureLabel={copy("Gagal", "Failed")} estimateLabel={copy("perkiraan", "estimate")} />
                     </div>
                   )}
                   {tab === "matrix" && trans && (
@@ -1376,7 +1429,7 @@ export default function LcChangeModule() {
                       changeMapData={changeMapData}
                       changeMapLoading={changeMapLoading}
                       changeMapError={changeMapError}
-                      onRetryChangeMap={() => setChangeMapRetryCount((count) => count + 1)}
+                      onRetryChangeMap={retryChangeMap}
                       startMonth={dateMode === "year" ? 1 : startMonth}
                       endMonth={dateMode === "year" ? 12 : endMonth}
                       startDateA={dateRangeA?.start}

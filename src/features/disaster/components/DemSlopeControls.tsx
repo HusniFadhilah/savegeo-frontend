@@ -1,11 +1,12 @@
 import type { DemSlopeResult } from "../types";
 import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 
 interface Props {
   loading: boolean;
   error: string | null;
   result: DemSlopeResult | null;
-  onRetry?: () => void;
+  onRetry?: () => Promise<boolean | void>;
 }
 
 /**
@@ -15,7 +16,7 @@ interface Props {
  */
 export default function DemSlopeControls({ loading, error, result, onRetry }: Props) {
   const c = useBilingualCopy();
-  if (loading) {
+  if (loading && !error) {
     return (
       <div className="alert alert-info py-2 mb-3">
         <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true" />
@@ -28,7 +29,7 @@ export default function DemSlopeControls({ loading, error, result, onRetry }: Pr
     return (
       <div className="alert alert-danger py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
         <span>{error}</span>
-        {onRetry && <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" onClick={onRetry}><i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />{c("Coba lagi", "Try again")}</button>}
+        {onRetry && <RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={loading} onRetry={onRetry} label={c("Coba lagi", "Try again")} title={c("Coba lagi memuat data lereng", "Retry loading slope data")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} />}
       </div>
     );
   }

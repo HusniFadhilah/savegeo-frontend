@@ -23,7 +23,6 @@ export default function CarbonStatsPanel({ result }: Props) {
   const modelInfo = result.model_info || {};
   const reference = result.carbon_reference;
   const unit = result.carbon_estimated.unit || reference?.unit || "Mg C/ha";
-  const dataQuality = result.data_quality;
   const isGraniteHlsModel = modelInfo.provider === "ibm_granite_hls";
   // `model_performance` was never actually populated by the backend (dead
   // field, verified live against app/services/carbon_service.py) - the real
@@ -371,47 +370,6 @@ export default function CarbonStatsPanel({ result }: Props) {
         </div>
       </div>
 
-      {dataQuality && (
-        <div className="cs-card mt-3">
-          <div className="cs-card-header cs-card-header-spread">
-            <span><i className="bi bi-shield-check" /> {t("carbon.detail.dataQuality")}</span>
-            <InfoTip label={t("lc.moreInfo")} content={(
-              <div className="cs-popover-copy">
-                <p>{t("carbon.detail.cvFooter")}</p>
-                <RichText text={interpolate(t("carbon.detail.generalizationWarning"), {
-                  modelOrFallback: modelInfo.model_name || t("carbon.detail.regionNotListed"),
-                })} />
-              </div>
-            )} />
-          </div>
-          <div className="cs-card-body">
-            <div className="cs-config-grid">
-              <div className="cs-config-item">
-                <span className="cs-config-label">{t("carbon.detail.cloudFreePixels")}</span>
-                <span className="cs-config-value">
-                  {dataQuality.valid_pixel_pct != null ? `${dataQuality.valid_pixel_pct.toFixed(1)}%` : "-"}
-                  {dataQuality.gap_filled ? (
-                    <span className="text-warning" title={t("carbon.detail.gapFilledTitle")}>
-                      {" "}
-                      <i className="bi bi-exclamation-triangle" /> {t("carbon.detail.gapFilled")}
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-              <div className="cs-config-item">
-                <span className="cs-config-label">{t("carbon.detail.imagesUsed")}</span>
-                <span className="cs-config-value">{dataQuality.images_used ?? "-"} {t("carbon.detail.scene")}</span>
-              </div>
-              <div className="cs-config-item">
-                <span className="cs-config-label">{t("carbon.detail.spatialVariability")}</span>
-                <span className="cs-config-value">
-                  {dataQuality.coefficient_of_variation_pct != null ? `${dataQuality.coefficient_of_variation_pct.toFixed(1)}%` : "-"}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
       <CarbonProvenancePanel result={result} />
     </div>
   );

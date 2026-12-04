@@ -1,12 +1,13 @@
 import type { DisasterSourcesMap } from "../types";
 import { safeHttpUrl } from "@/utils/safeHttpUrl";
 import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 
 interface Props {
   loading: boolean;
   error: string | null;
   sources: DisasterSourcesMap | null;
-  onRetry?: () => void;
+  onRetry?: () => Promise<boolean | void>;
 }
 
 /**
@@ -17,7 +18,7 @@ interface Props {
  */
 export default function SourceStatusPanel({ loading, error, sources, onRetry }: Props) {
   const c = useBilingualCopy();
-  if (loading) {
+  if (loading && !error) {
     return (
       <div className="alert alert-info py-2 mb-3">
         <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true" />
@@ -30,7 +31,7 @@ export default function SourceStatusPanel({ loading, error, sources, onRetry }: 
     return (
       <div className="alert alert-danger py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
         <span>{error}</span>
-        {onRetry && <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" onClick={onRetry}><i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />{c("Coba lagi", "Try again")}</button>}
+        {onRetry && <RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={loading} onRetry={onRetry} label={c("Coba lagi", "Try again")} title={c("Coba lagi memuat sumber resmi", "Retry loading official sources")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} />}
       </div>
     );
   }

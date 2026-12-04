@@ -12,6 +12,7 @@ import LayerOpacityControl from "@/components/map/LayerOpacityControl";
 import { useGlobeQuery, writeGlobeQuery } from "@/components/map/globe3d/query";
 import GlobeView, { type GlobeLayer } from "@/components/map/GlobeView";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 import AoiPickerModal from "@/components/map/AoiPickerModal";
 import { RESULT_PANE } from "@/config/mapPanes";
 import { useAoiStore } from "@/hooks/useAoiStore";
@@ -1013,6 +1014,7 @@ export default function ImageryModule() {
       forceMosaicOverride?: boolean,
       aoiOverride?: AoiFeature | null,
       mosaicRangeOverride?: { startDate: string; endDate: string } | null,
+      retrying = false,
     ) => {
       const requestId = ++tileRequestRef.current;
       renderOptionsKeyRef.current = renderOptionsKey;
@@ -1023,7 +1025,7 @@ export default function ImageryModule() {
       setFocusSceneId(scene.id);
       setFocusNonce((value) => value + 1);
       setTileLoading(true);
-      setTileError(null);
+      if (!retrying) setTileError(null);
       setTileUrl(null);
       setTileRenderMode("scene");
       setTileSceneCount(1);
@@ -1031,16 +1033,18 @@ export default function ImageryModule() {
         if (isHimawari) {
           const frameTileUrl = himawariTileUrlFromSceneId(scene.id);
           if (!frameTileUrl) throw new Error("ID frame Himawari tidak valid.");
-          if (requestId !== tileRequestRef.current) return;
+          if (requestId !== tileRequestRef.current) return false;
           setHimawariTimeLayerUrl(frameTileUrl);
-          return;
+          if (retrying) window.setTimeout(() => setTileError(null), 1800);
+          return true;
         }
         if (isEsriWayback) {
           const waybackTile = sceneTilesById[scene.id] ?? (scene as WaybackScene).tile_url;
           if (!waybackTile) throw new Error("Tile Esri Wayback untuk rilis ini tidak ditemukan.");
-          if (requestId !== tileRequestRef.current) return;
+          if (requestId !== tileRequestRef.current) return false;
           setTileUrl(waybackTile);
-          return;
+          if (retrying) window.setTimeout(() => setTileError(null), 1800);
+          return true;
         }
         const mosaicQuery = mosaicQueryRef.current;
         const tileAoi = aoi ?? aoiOverride ?? null;
@@ -1066,13 +1070,16 @@ export default function ImageryModule() {
           cogBands: isCogProvider ? cogBands.trim() || undefined : undefined,
           cogRescale: isCogProvider ? cogRescale.trim() || undefined : undefined,
         });
-        if (requestId !== tileRequestRef.current) return;
+        if (requestId !== tileRequestRef.current) return false;
         setTileUrl(res.tile_url);
         setTileRenderMode(res.render_mode ?? "scene");
         setTileSceneCount(res.scene_count ?? 1);
+        if (retrying) window.setTimeout(() => setTileError(null), 1800);
+        return true;
       } catch (err) {
-        if (requestId !== tileRequestRef.current) return;
+        if (requestId !== tileRequestRef.current) return false;
         setTileError(err instanceof Error ? err.message : "Gagal memuat citra scene ini.");
+        return false;
       } finally {
         if (requestId === tileRequestRef.current) {
           setTileLoading(false);
@@ -1099,25 +1106,25 @@ export default function ImageryModule() {
     ],
   );
 
-  const searchScenes = async () => {
+  const searchScenes = async (retrying = false): Promise<boolean> => {
     if (!supportsSearch) {
       setSearchError(satelliteMeta?.configuration_message ?? "Provider ini belum memiliki adapter pencarian yang tersedia.");
-      return;
+      return false;
     }
     const searchRegion = aoi ?? mapViewportAoi;
     if (!searchRegion && !isHimawari && !isEsriWayback) {
       setSearchError("Peta belum siap. Tunggu peta selesai dimuat lalu coba lagi.");
-      return;
+      return false;
     }
     if (!startDate || !endDate || (isHimawari ? startDate > endDate : startDate >= endDate)) {
       setSearchError(`${t("imagery.dateRange")} tidak valid (${isHimawari ? "tanggal awal tidak boleh setelah tanggal akhir" : "tanggal awal harus sebelum tanggal akhir"}).`);
-      return;
+      return false;
     }
     const requestId = ++searchRequestRef.current;
     ++tileRequestRef.current;
     setSearching(true);
     setSceneResultsOpen(true);
-    setSearchError(null);
+    if (!retrying) setSearchError(null);
     setSceneSearchRegion(searchRegion);
       setSelectedSceneId(null);
       setHoverSceneId(null);
@@ -1166,7 +1173,7 @@ export default function ImageryModule() {
               constellation: satelliteMeta?.key === "airbus_oneatlas" ? airbusConstellation || undefined : undefined,
             });
           })();
-      if (requestId !== searchRequestRef.current) return;
+      if (requestId !== searchRequestRef.current) return false;
       const scenesByNewest = [...res.scenes].sort((a, b) => (a.acquired_at < b.acquired_at ? 1 : -1));
       setScenes(res.scenes);
       if (isEsriWayback) {
@@ -1193,15 +1200,18 @@ export default function ImageryModule() {
         setSelectedSceneId(scenesByNewest[0].id);
         setTileError(satelliteMeta?.configuration_message ?? "Provider ini belum menyediakan preview scene.");
       }
+      if (retrying) window.setTimeout(() => setSearchError(null), 1800);
     } catch (err) {
-      if (requestId !== searchRequestRef.current) return;
+      if (requestId !== searchRequestRef.current) return false;
       setSearchError(err instanceof Error ? err.message : "Gagal memuat daftar scene.");
       setScenes([]);
+      return false;
     } finally {
       if (requestId === searchRequestRef.current) {
         setSearching(false);
       }
     }
+    return true;
   };
 
   const selectScene = (scene: ImageryScene) => {
@@ -1252,18 +1262,18 @@ export default function ImageryModule() {
     void loadSceneTile(currentScene, currentScene.default_asset_key || "visual", false, imagerySearchAoi, null);
   };
 
-  const loadCompare = async () => {
+  const loadCompare = async (retrying = false): Promise<boolean> => {
     if (!compareSceneAId || !compareSceneBId) {
       setCompareError(t("imagery.compare.selectBoth"));
-      return;
+      return false;
     }
     if (compareSceneAId === compareSceneBId) {
       setCompareError("Scene A dan Scene B harus berbeda.");
-      return;
+      return false;
     }
     const requestId = ++compareRequestRef.current;
     setCompareLoading(true);
-    setCompareError(null);
+    if (!retrying) setCompareError(null);
     setCompareTileA(null);
     setCompareTileB(null);
     setCompareRenderInfo(null);
@@ -1288,7 +1298,8 @@ export default function ImageryModule() {
           a: { renderMode: "scene", sceneCount: 1, aoiLargerThanScene: false },
           b: { renderMode: "scene", sceneCount: 1, aoiLargerThanScene: false },
         });
-        return;
+        if (retrying) window.setTimeout(() => setCompareError(null), 1800);
+        return true;
       }
       const getCompareTile = (scene: ImageryScene) => {
         const mosaicRange = compareUsesMosaic ? sameDayMosaicRange(scene) : null;
@@ -1314,7 +1325,7 @@ export default function ImageryModule() {
         getCompareTile(sceneA),
         getCompareTile(sceneB),
       ]);
-      if (requestId !== compareRequestRef.current) return;
+      if (requestId !== compareRequestRef.current) return false;
       setCompareTileA(resA.tile_url);
       setCompareTileB(resB.tile_url);
       setCompareRenderInfo({
@@ -1329,31 +1340,37 @@ export default function ImageryModule() {
           aoiLargerThanScene: Boolean(resB.aoi_larger_than_scene),
         },
       });
+      if (retrying) window.setTimeout(() => setCompareError(null), 1800);
+      return true;
     } catch (err) {
       if (requestId === compareRequestRef.current) setCompareError(err instanceof Error ? err.message : "Gagal memuat salah satu citra scene.");
+      return false;
     } finally {
       if (requestId === compareRequestRef.current) setCompareLoading(false);
     }
   };
 
-  const loadDemTerrain = async (mode: Exclude<DemLayerMode, "none">) => {
+  const loadDemTerrain = async (mode: Exclude<DemLayerMode, "none">, retrying = false): Promise<boolean> => {
     if (!aoi) {
       setDemError("Pilih AOI terlebih dahulu sebelum memuat DEMNAS/3D.");
-      return;
+      return false;
     }
     setDemLayerMode(mode);
     if (demResult) {
       setDemError(null);
-      return;
+      return true;
     }
     setDemLoading(true);
-    setDemError(null);
+    if (!retrying) setDemError(null);
     setDemResult(null);
     try {
       const res = await getImageryDemTile({ aoi: { geojson: aoi }, scale: 30 });
       setDemResult(res);
+      if (retrying) window.setTimeout(() => setDemError(null), 1800);
+      return true;
     } catch (err) {
       setDemError(err instanceof Error ? err.message : "Gagal memuat DEM/terrain.");
+      return false;
     } finally {
       setDemLoading(false);
     }
@@ -2059,13 +2076,11 @@ export default function ImageryModule() {
           {searchError && (
             <div className="alert alert-danger py-2 mb-2 d-flex align-items-center justify-content-between gap-2" style={{ fontSize: ".8rem" }} role="alert">
               <span>{searchError}</span>
-              <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={searching || !supportsSearch} onClick={() => void searchScenes()}>
-                <i className={`bi ${searching ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}
-              </button>
+              <RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={searching || !supportsSearch} onRetry={() => searchScenes(true)} label={t("admin.retry")} title={c("Coba lagi mencari scene", "Retry searching for scenes")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} />
             </div>
           )}
 
-          <button className="btn btn-warning w-100 fw-bold" disabled={searching || !supportsSearch} onClick={searchScenes}>
+          <button className="btn btn-warning w-100 fw-bold" disabled={searching || !supportsSearch} onClick={() => void searchScenes()}>
             {searching ? (
               <>
                 <i className="fas fa-spinner fa-spin" /> {t("imagery.search.loading")}
@@ -2079,9 +2094,7 @@ export default function ImageryModule() {
           {demError && (
             <div className="alert alert-danger py-2 mt-2 mb-0 d-flex align-items-center justify-content-between gap-2" style={{ fontSize: ".8rem" }} role="alert">
               <span>{demError}</span>
-              <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={demLoading} onClick={() => void loadDemTerrain(demLayerMode === "none" ? "dem" : demLayerMode)}>
-                <i className={`bi ${demLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}
-              </button>
+              <RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={demLoading} onRetry={() => loadDemTerrain(demLayerMode === "none" ? "dem" : demLayerMode, true)} label={t("admin.retry")} title={c("Coba lagi memuat data elevasi", "Retry loading elevation data")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} />
             </div>
           )}
         </div>
@@ -2337,7 +2350,7 @@ export default function ImageryModule() {
 
         {viewMode === "single" && (
           <>
-            {tileError && <div className="alert alert-danger py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{tileError}</span>{selectedScene && supportsPreview && <button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={tileLoading} onClick={() => void loadSceneTile(selectedScene)}><i className={`bi ${tileLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button>}</div>}
+            {tileError && <div className="alert alert-danger py-2 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{tileError}</span>{selectedScene && supportsPreview && <RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={tileLoading} onRetry={() => loadSceneTile(selectedScene, undefined, undefined, undefined, undefined, true)} label={t("admin.retry")} title={c("Coba lagi memuat pratinjau", "Retry loading the preview")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} />}</div>}
             {tileRenderMode !== "mosaic" && selectedScene?.cloud_cover_pct != null && selectedScene.cloud_cover_pct > 60 && (
               <div className="alert alert-warning py-2 mb-3 small">
                 <i className="bi bi-cloud-haze2 me-1" />
@@ -2588,8 +2601,8 @@ export default function ImageryModule() {
                     />
                   </div>
                 </div>
-                {compareError && <div className="alert alert-danger py-2 mb-2 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{compareError}</span><button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={compareLoading} onClick={() => void loadCompare()}><i className={`bi ${compareLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button></div>}
-                <button className="btn btn-warning fw-bold" disabled={compareLoading} onClick={loadCompare}>
+                {compareError && <div className="alert alert-danger py-2 mb-2 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{compareError}</span><RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={compareLoading} onRetry={() => loadCompare(true)} label={t("admin.retry")} title={c("Coba lagi memuat perbandingan", "Retry loading the comparison")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} /></div>}
+                <button className="btn btn-warning fw-bold" disabled={compareLoading} onClick={() => void loadCompare()}>
                   {compareLoading ? (
                     <>
                       <i className="fas fa-spinner fa-spin" /> {t("imagery.compare.loading")}

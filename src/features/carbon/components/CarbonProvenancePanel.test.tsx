@@ -7,8 +7,8 @@ import CarbonProvenancePanel from "./CarbonProvenancePanel";
 
 beforeEach(() => useI18nStore.getState().setLanguage("id"));
 
-describe("carbon analysis provenance panel", () => {
-  it("links a carbon result to its scenes and preserves the reference-raster evidence label", () => {
+describe("carbon result quality panel", () => {
+  it("shows result details and imagery used", () => {
     const result: CarbonResult = {
       carbon_estimated: { unit: "Mg C/ha", statistics: { mean: 10 } },
       area_info: {},
@@ -20,17 +20,15 @@ describe("carbon analysis provenance panel", () => {
           scene_count: 1, scenes: [{ scene_id: "scene-1", acquired_at_utc: "2026-01-02T03:04:05+00:00" }] }] },
     };
     render(<CarbonProvenancePanel result={result} />);
-    fireEvent.click(screen.getByText("Provenance dan validasi"));
-
+    fireEvent.click(screen.getByText("Rincian citra yang digunakan"));
     expect(screen.getByText("run-123")).toBeInTheDocument();
-    expect(screen.getByText("Spatial holdout terhadap raster referensi")).toBeInTheDocument();
+    expect(screen.getByText("Uji spasial dengan data referensi")).toBeInTheDocument();
     expect(screen.getByText("scene-1")).toBeInTheDocument();
   });
 
   it("warns when source scene metadata is unavailable", () => {
     render(<CarbonProvenancePanel result={{ carbon_estimated: {}, area_info: {}, model_info: {} }} />);
-    fireEvent.click(screen.getByText("Provenance dan validasi"));
-    expect(screen.getByRole("status")).toHaveTextContent(/Metadata scene rinci tidak tersedia/);
-    expect(screen.getByText("Belum divalidasi")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/Rincian citra tidak tersedia/);
+    expect(screen.getByText("Belum ada pemeriksaan")).toBeInTheDocument();
   });
 });

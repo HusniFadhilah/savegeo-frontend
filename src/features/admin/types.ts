@@ -43,9 +43,15 @@ export interface MlModel {
   id: number;
   name: string;
   display_name?: string | null;
+  filename?: string | null;
+  description?: string | null;
   model_type: string;
   algorithm?: string | null;
   version?: string | null;
+  uploaded_by?: string | null;
+  imported_by?: string | null;
+  uploaded_at?: string | null;
+  artifact_sha256?: string | null;
   metrics?: MlModelMetrics | null;
   metadata_json?: Record<string, unknown> | null;
   feature_names?: string[];

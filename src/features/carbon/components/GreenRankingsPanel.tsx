@@ -7,6 +7,7 @@ import { env } from "@/config/env";
 import { useI18nStore } from "@/hooks/useI18nStore";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import InfoTip from "@/components/ui/InfoTip";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 import type { RegionOption } from "@/types/api";
 import type { GreenRankingHistory, GreenRankingResult } from "../extendedTypes";
 import CropPanelAccordion from "@/features/crop-monitoring/components/CropPanelAccordion";
@@ -301,11 +302,10 @@ export default function GreenRankingsPanel({
     return Boolean(next?.statistics.processed);
   }
 
-  async function retryFailedChunk() {
-    if (!failedJob || busy) return;
+  async function retryFailedChunk(reportProgress: (percent: number) => void): Promise<boolean> {
+    if (!failedJob || busy) return false;
     const pending = failedJob;
     setBusy(true);
-    setError(null);
     keepRunning.current = true;
     let next = pending.cursor;
     const accept = (value: GreenRankingResult) => {
@@ -314,6 +314,12 @@ export default function GreenRankingsPanel({
       if (!mounted.current || scopeRef.current !== storageKey) return;
       setResult(value);
       onResult(value);
+    };
+    const onJobProgress = (progress: { percent?: number; completed?: number; total?: number }) => {
+      const percent = progress.percent ?? (progress.total && progress.completed != null
+        ? (progress.completed / progress.total) * 100
+        : undefined);
+      if (percent != null) reportProgress(percent);
     };
     const requestChunk = (cursor: GreenRankingResult | null) => runAnalysisJob<GreenRankingResult>(
       "carbon",
@@ -330,13 +336,13 @@ export default function GreenRankingsPanel({
           force_refresh: pending.fresh,
         },
       },
-      { timeoutMs: 1800000 },
+      { timeoutMs: 1800000, onProgress: onJobProgress },
     );
     try {
       accept(pending.jobId
-        ? await retryAnalysisJob<GreenRankingResult>(pending.jobId, { timeoutMs: 1800000 })
+        ? await retryAnalysisJob<GreenRankingResult>(pending.jobId, { timeoutMs: 1800000, onProgress: onJobProgress })
         : await requestChunk(pending.cursor));
-      if (!mounted.current || scopeRef.current !== storageKey) return;
+      if (!mounted.current || scopeRef.current !== storageKey) return false;
       do {
         if (!next || !keepRunning.current || next.done || !mounted.current || scopeRef.current !== storageKey) break;
         const value = await requestChunk(next);
@@ -344,11 +350,16 @@ export default function GreenRankingsPanel({
         if (!mounted.current || scopeRef.current !== storageKey) break;
       } while (next && !next.done && keepRunning.current);
       if (next?.done) setHistoryRefreshToken((value) => value + 1);
-      setFailedJob(null);
+      window.setTimeout(() => {
+        setFailedJob(null);
+        setError(null);
+      }, 1800);
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Peringkat gagal dihitung.");
       const jobId = retryableJobId(reason);
       if (jobId || isRetryableError(reason)) setFailedJob({ ...pending, jobId: jobId || pending.jobId, cursor: next });
+      return false;
     } finally {
       setBusy(false);
       keepRunning.current = false;
@@ -675,16 +686,17 @@ export default function GreenRankingsPanel({
           <div className="d-flex align-items-center justify-content-between gap-2">
             <span className="min-w-0">{error}</span>
             {failedJob && (
-              <button
-                type="button"
+              <RetryProgressButton
                 className="btn btn-sm btn-outline-warning flex-shrink-0"
-                onClick={() => void retryFailedChunk()}
+                onRetry={retryFailedChunk}
                 disabled={busy}
-                aria-label={c("Coba lagi", "Retry")}
+                label={c("Coba lagi", "Retry")}
                 title={c("Lanjutkan bagian peringkat yang gagal", "Resume the failed ranking step")}
-              >
-                <i className={`bi ${busy ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"}`} aria-hidden="true" />
-              </button>
+                successLabel={c("Selesai", "Done")}
+                failureLabel={c("Gagal", "Failed")}
+                estimateLabel={c("perkiraan", "estimate")}
+                showLabel={false}
+              />
             )}
           </div>
         </div>

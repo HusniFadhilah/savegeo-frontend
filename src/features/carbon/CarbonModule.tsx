@@ -10,6 +10,7 @@ import { useUserAuthStore } from "@/hooks/useUserAuthStore";
 import { useViewerFeatures } from "@/hooks/useViewerFeatures";
 import { getAllowedCarbonModes } from "@/auth/viewerFeatures";
 import InfoTip from "@/components/ui/InfoTip";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 import { ApiError } from "@/services/apiClient";
 import AoiPanel from "./components/AoiPanel";
 import AnalysisTypeSelector from "./components/AnalysisTypeSelector";
@@ -379,6 +380,34 @@ export default function CarbonModule() {
   const [mapKey, setMapKey] = useState(0);
   const [directLoadEnabled, setDirectLoadEnabled] = useState(false);
 
+  const runDynamicWorldSegmentation = useCallback(async (confidenceThreshold: number): Promise<LandCoverResult> => {
+    if (!aoi) throw new Error("Pilih AOI sebelum membuat peta tutupan lahan.");
+    const aoiPayload: AoiPayload | null = aoi.feature
+      ? { geojson: aoi.feature }
+      : aoi.bounds
+        ? boundsToPayload(aoi.bounds)
+        : null;
+    if (!aoiPayload) throw new Error("AOI tidak valid untuk pemetaan tutupan lahan.");
+    return analyzeLandCover(aoiPayload, year, {
+      datasets: ["Dynamic_World"],
+      dwMode: "mode",
+      includeImprobableClasses: false,
+      dateMode: "year",
+      startMonth: 1,
+      endMonth: 12,
+      selectedMonth: 12,
+      confidenceThreshold,
+    });
+  }, [aoi, year]);
+
+  const addDynamicWorldResult = useCallback((result: LandCoverResult) => {
+    setResults((current) => ({
+      ...current,
+      landcover: { ...(current.landcover ?? {}), ...result },
+    }));
+    setMapKey((current) => current + 1);
+  }, []);
+
   const carbonParams: CarbonParams = useMemo(() => ({ ...carbonPartial, year }), [carbonPartial, year]);
   const staticPoolModel = ["soil_stock_integration", "ipcc_root_to_shoot"].includes(
     String(selectedModel?.metadata_json?.method ?? ""),
@@ -590,13 +619,21 @@ export default function CarbonModule() {
     }));
   }
 
-  async function retryFailedAnalysis(failure: AnalysisFailure) {
-    if ((!failure.jobId && !failure.retryRequest) || (failure.jobId && retryingJobIds.has(failure.jobId))) return;
+  async function retryFailedAnalysis(failure: AnalysisFailure, reportProgress: (percent: number) => void): Promise<boolean> {
+    if ((!failure.jobId && !failure.retryRequest) || (failure.jobId && retryingJobIds.has(failure.jobId))) return false;
     const retryKey = failure.jobId || failure.key;
     setRetryingJobIds((current) => new Set(current).add(retryKey));
     try {
       const value = failure.jobId
-        ? await retryAnalysisJob<unknown>(failure.jobId, { timeoutMs: 30 * 60_000 })
+        ? await retryAnalysisJob<unknown>(failure.jobId, {
+            timeoutMs: 30 * 60_000,
+            onProgress: (progress) => {
+              const percent = progress.percent ?? (progress.total && progress.completed != null
+                ? (progress.completed / progress.total) * 100
+                : undefined);
+              if (percent != null) reportProgress(percent);
+            },
+          })
         : await failure.retryRequest!();
       if (failure.poolKey) {
         setResults((current) => ({
@@ -618,7 +655,10 @@ export default function CarbonModule() {
       }
       setMapKey((current) => current + 1);
       setRunError(null);
-      setPoolFailures((current) => current.filter((item) => item.key !== failure.key || item.jobId !== failure.jobId));
+      window.setTimeout(() => {
+        setPoolFailures((current) => current.filter((item) => item.key !== failure.key || item.jobId !== failure.jobId));
+      }, 1800);
+      return true;
     } catch (error) {
       const message = error instanceof ApiError ? error.message : error instanceof Error ? error.message : c("Percobaan ulang gagal.", "Retry failed.");
       setPoolFailures((current) => current.map((item) =>
@@ -631,6 +671,7 @@ export default function CarbonModule() {
             }
           : item,
       ));
+      return false;
     } finally {
       setRetryingJobIds((current) => {
         const next = new Set(current);
@@ -1296,6 +1337,10 @@ export default function CarbonModule() {
               selectedModel={selectedModel}
               onModelSelect={setSelectedModel}
               directLoadEnabled={directLoadEnabled}
+              hasAoi={Boolean(aoi)}
+              canRunDynamicWorld={availableAnalysisTypes.includes("landcover") || availableAnalysisTypes.includes("combined")}
+              onRunDynamicWorld={runDynamicWorldSegmentation}
+              onLandCoverResult={addDynamicWorldResult}
               onDirectLoadChange={(enabled) => {
                 setDirectLoadEnabled(enabled);
                 if (enabled) {
@@ -1577,17 +1622,17 @@ export default function CarbonModule() {
                             <strong>{failure.label}</strong>
                             <span className="text-break flex-grow-1">{failure.message}</span>
                             {(failure.jobId || failure.retryRequest) && (
-                              <button
-                                type="button"
+                              <RetryProgressButton
                                 className="btn btn-sm btn-outline-danger flex-shrink-0"
-                                onClick={() => void retryFailedAnalysis(failure)}
+                                onRetry={(reportProgress) => retryFailedAnalysis(failure, reportProgress)}
                                 disabled={retryingJobIds.has(failure.jobId || failure.key)}
-                                aria-busy={retryingJobIds.has(failure.jobId || failure.key)}
-                                aria-label={c("Coba lagi", "Retry")}
+                                label={c("Coba lagi", "Retry")}
                                 title={c("Coba lagi hanya untuk bagian ini", "Retry only this part")}
-                              >
-                                <i className={`bi ${retryingJobIds.has(failure.jobId || failure.key) ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"}`} aria-hidden="true" />
-                              </button>
+                                successLabel={c("Selesai", "Done")}
+                                failureLabel={c("Gagal", "Failed")}
+                                estimateLabel={c("perkiraan", "estimate")}
+                                showLabel={false}
+                              />
                             )}
                           </div>
                           {failure.jobId && <small className="d-block text-muted mt-1">{c("ID pekerjaan:", "Job ID:")} {failure.jobId}</small>}

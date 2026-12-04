@@ -6,6 +6,8 @@ import { retryAnalysisJob } from "@/services/analysisJobs";
 import { fmtNum, fmtPct, styleFor, FLOOD_SEVERITY_STYLE, localizeCropLabel, localizeCropMessage, localizeCropReason } from "../utils";
 import type { FloodResult } from "../types";
 import { useI18nStore } from "@/hooks/useI18nStore";
+import { useBilingualCopy } from "@/hooks/useBilingualCopy";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 
 interface Props {
   fieldId: number;
@@ -22,6 +24,7 @@ interface Props {
  */
 export default function FloodImpactPanel({ fieldId, flood, onResult }: Props) {
   const t = useI18nStore((state) => state.t);
+  const c = useBilingualCopy();
   const [preDate, setPreDate] = useState("");
   const [postDate, setPostDate] = useState("");
   const [running, setRunning] = useState(false);
@@ -29,10 +32,10 @@ export default function FloodImpactPanel({ fieldId, flood, onResult }: Props) {
   const [failedRequest, setFailedRequest] = useState<Parameters<typeof runCropMonitoring>[0] | null>(null);
   const [failedJobId, setFailedJobId] = useState<string | null>(null);
 
-  async function handleRun(retryFailed = false) {
+  async function handleRun(retryFailed = false, reportProgress?: (percent: number) => void): Promise<boolean> {
     if ((!retryFailed && (!preDate || !postDate)) || (retryFailed && !failedRequest)) {
       setError(t("crop.flood.datesRequired"));
-      return;
+      return false;
     }
     const request: Parameters<typeof runCropMonitoring>[0] = retryFailed && failedRequest ? failedRequest : {
       field_id: fieldId,
@@ -40,14 +43,22 @@ export default function FloodImpactPanel({ fieldId, flood, onResult }: Props) {
       flood: { pre_date: preDate, post_date: postDate },
     };
     setRunning(true);
-    setError(null);
+    if (!retryFailed) setError(null);
     try {
       const res = retryFailed && failedJobId
-        ? await retryAnalysisJob<Awaited<ReturnType<typeof runCropMonitoring>>>(failedJobId, { timeoutMs: 650_000 })
+        ? await retryAnalysisJob<Awaited<ReturnType<typeof runCropMonitoring>>>(failedJobId, {
+            timeoutMs: 650_000,
+            onProgress: (value) => {
+              const percent = value.percent ?? (value.total && value.completed != null ? value.completed / value.total * 100 : undefined);
+              if (percent != null) reportProgress?.(percent);
+            },
+          })
         : await runCropMonitoring(request);
       onResult(res.sub_analyses.flood ?? { available: false, reason: t("crop.noResult") });
       setFailedRequest(null);
       setFailedJobId(null);
+      if (retryFailed) window.setTimeout(() => setError(null), 1800);
+      return true;
     } catch (err) {
       setError(err instanceof ApiError ? localizeCropMessage((err.payload as { detail?: string })?.detail ?? err.message, t) ?? err.message : t("crop.flood.runFailed"));
       setFailedRequest(request);
@@ -55,6 +66,7 @@ export default function FloodImpactPanel({ fieldId, flood, onResult }: Props) {
         ? (err.payload as { job_id?: unknown }).job_id
         : undefined;
       setFailedJobId(typeof jobId === "string" && err instanceof ApiError && (err.status === 0 || err.status >= 500 || [408, 425, 429].includes(err.status)) ? jobId : null);
+      return false;
     } finally {
       setRunning(false);
     }
@@ -83,7 +95,7 @@ export default function FloodImpactPanel({ fieldId, flood, onResult }: Props) {
           )}
         </button>
       </div>
-      {error && <div className="alert alert-danger py-2 small mb-2 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{error}</span><button type="button" className="btn btn-sm btn-outline-danger text-nowrap" disabled={running} onClick={() => void handleRun(true)}><i className={`bi ${running ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button></div>}
+      {error && <div className="alert alert-danger py-2 small mb-2 d-flex align-items-center justify-content-between gap-2" role="alert"><span>{error}</span><RetryProgressButton className="btn btn-sm btn-outline-danger text-nowrap" disabled={running} onRetry={(reportProgress) => handleRun(true, reportProgress)} label={t("admin.retry")} title={t("admin.retry")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} /></div>}
 
       {!flood ? (
         <div className="alert alert-secondary py-2 mb-0 small">{t("crop.notRun")}</div>

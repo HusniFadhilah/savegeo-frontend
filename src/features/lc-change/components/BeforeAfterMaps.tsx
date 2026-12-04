@@ -7,6 +7,7 @@ import MapCursorPosition from "@/components/map/MapCursorPosition";
 import BasemapSwitcher from "@/components/map/BasemapSwitcher";
 import LayerOpacityControl from "@/components/map/LayerOpacityControl";
 import MapLegend from "@/components/map/MapLegend";
+import RetryProgressButton from "@/components/ui/RetryProgressButton";
 import SwipeCompareMap, { type SwipeOrientation } from "@/components/map/SwipeCompareMap";
 import { identifyLandCoverPoint } from "../api";
 import type { AoiFeature, MapLegendEntry } from "@/types/map";
@@ -80,7 +81,7 @@ interface Props {
   changeMapData: LcChangeMapResponse | null;
   changeMapLoading: boolean;
   changeMapError: string | null;
-  onRetryChangeMap?: () => void;
+  onRetryChangeMap?: () => Promise<boolean | void>;
   startMonth?: number;
   endMonth?: number;
   startDateA?: string;
@@ -234,7 +235,7 @@ export default function BeforeAfterMaps({
       {changeMapError && (
         <div className="alert alert-warning py-2 mb-2 d-flex align-items-center justify-content-between gap-2" style={{ fontSize: ".82rem" }} role="alert">
           <span>{changeMapError}</span>
-          {onRetryChangeMap && <button type="button" className="btn btn-sm btn-outline-warning text-nowrap" disabled={changeMapLoading} onClick={onRetryChangeMap}><i className={`bi ${changeMapLoading ? "bi-arrow-repeat spin" : "bi-arrow-clockwise"} me-1`} aria-hidden="true" />{t("admin.retry")}</button>}
+          {onRetryChangeMap && <RetryProgressButton className="btn btn-sm btn-outline-warning text-nowrap" disabled={changeMapLoading} onRetry={onRetryChangeMap} label={t("admin.retry")} title={c("Coba lagi memuat peta perubahan", "Retry loading the change map")} successLabel={c("Selesai", "Done")} failureLabel={c("Gagal", "Failed")} estimateLabel={c("perkiraan", "estimate")} />}
         </div>
       )}
       {(inspectLoading || inspectError || inspectResults.length > 0) && (
