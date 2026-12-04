@@ -204,20 +204,14 @@ jobs:
           set -o pipefail
           ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/deploy_key \
             -p "$DEPLOY_SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "if command -v nginx >/dev/null 2>&1; then sudo nginx -T 2>/dev/null; fi" \
+            "if command -v nginx >/dev/null 2>&1; then sudo nginx -T 2>/dev/null; else echo 'Nginx is not installed on the origin host.'; fi" \
             | awk '
-              function emit_config(    n, i, lines) {
-                if (file != "" && buffer ~ /server_name[^;]*savegeo[.]len[.]co[.]id/) {
-                  print file
-                  n = split(buffer, lines, "\n")
-                  for (i = 1; i <= n; i++) {
-                    if (tolower(lines[i]) ~ /server_name|add_header|proxy_hide_header|more_set_headers/) print lines[i]
-                  }
-                }
+              /^# configuration file / { file = $0 }
+              tolower($0) ~ /^[[:space:]]*(add_header|proxy_hide_header|more_set_headers)[[:space:]]+/ &&
+              tolower($0) ~ /(content-security-policy|strict-transport-security|x-frame-options|x-content-type-options|referrer-policy|permissions-policy|x-xss-protection|cross-origin-opener-policy)/ {
+                print file
+                print $0
               }
-              /^# configuration file / { emit_config(); file = $0; buffer = ""; next }
-              { buffer = buffer $0 "\n" }
-              END { emit_config() }
             '
 
       - name: Diagnose API security headers by layer
@@ -239,6 +233,15 @@ jobs:
           }
           check_hop backend http://127.0.0.1:8086/api/live
           check_hop apache http://127.0.0.1:5500/api/live
+          printf 'Checking local TLS proxy at nginx-front\n'
+          if ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/deploy_key \
+            -p "$DEPLOY_SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "curl --insecure --silent --show-error --http1.1 --max-time 15 --resolve 'savegeo.len.co.id:443:127.0.0.1' -D - -o /dev/null 'https://savegeo.len.co.id/api/live'" \
+            | node scripts/check-security-headers.mjs --stdin; then
+            :
+          else
+            echo 'Header check failed at local TLS proxy' >&2
+          fi
 
       - name: Verify public proxy security headers
         run: |
