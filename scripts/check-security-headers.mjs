@@ -1,4 +1,5 @@
 import tls from "node:tls";
+import { lookup } from "node:dns/promises";
 import { pathToFileURL } from "node:url";
 
 export const SECURITY_HEADERS = new Set([
@@ -67,15 +68,17 @@ export function analyseHeaderBlock(block, requiredHeaders = REQUIRED_HEADERS) {
   return problems;
 }
 
-export function fetchRawHeaders(urlText, timeoutMs = 15000) {
+export async function fetchRawHeaders(urlText, timeoutMs = 15000) {
   const url = new URL(urlText);
   if (url.protocol !== "https:") {
     throw new Error("Security-header checks require an HTTPS URL");
   }
+  // Prefer IPv4 because hosted runners may resolve AAAA records without a working IPv6 route.
+  const { address } = await lookup(url.hostname, { family: 4 });
 
   return new Promise((resolve, reject) => {
     const socket = tls.connect({
-      host: url.hostname,
+      host: address,
       port: Number(url.port || 443),
       servername: url.hostname,
       rejectUnauthorized: true,
