@@ -5,7 +5,7 @@ import type {
   CarbonPoolKey,
   CarbonReferenceDatasetOption,
 } from "@/features/carbon/types";
-import { DEFAULT_CARBON_REFERENCE_DATASET } from "@/features/carbon/referenceDatasets";
+import { DEFAULT_CARBON_REFERENCE_DATASET, FALLBACK_CARBON_REFERENCE_DATASETS } from "@/features/carbon/referenceDatasets";
 import { boundsFromGeoJSON, calculateAreaFromGeoJSON, type AoiPayload } from "./geo";
 
 const listSimpleCarbonModels = (dataset: string) => listCarbonModels(dataset, { includeFallback: true });
@@ -56,9 +56,25 @@ function compareRecommendedModels(a: CarbonModelListItem, b: CarbonModelListItem
   if (deployable) return deployable;
   const established = Number(Boolean(a.metadata_json?.preliminary)) - Number(Boolean(b.metadata_json?.preliminary));
   if (established) return established;
-  const scoreA = modelScore(a);
-  const scoreB = modelScore(b);
-  if (scoreA !== scoreB) return scoreB - scoreA;
+  const priority = Number(b.metadata_json?.selection_priority ?? 0) - Number(a.metadata_json?.selection_priority ?? 0);
+  if (priority) return priority;
+  if (a.metadata_json?.method === "saved_reference_ensemble" && b.metadata_json?.method === "saved_reference_ensemble") {
+    const area = (item: CarbonModelListItem) => {
+      const bbox = item.metadata_json?.training_bbox;
+      return Array.isArray(bbox) && bbox.length === 4
+        ? Math.abs((Number(bbox[2]) - Number(bbox[0])) * (Number(bbox[3]) - Number(bbox[1])))
+        : Number.POSITIVE_INFINITY;
+    };
+    const specificity = area(a) - area(b);
+    if (Number.isFinite(specificity) && specificity) return specificity;
+  }
+  // Scores are comparable only when a reviewer declared the same evaluation.
+  if (a.metadata_json?.evaluation_comparison_id
+      && a.metadata_json.evaluation_comparison_id === b.metadata_json?.evaluation_comparison_id) {
+    const scoreA = modelScore(a);
+    const scoreB = modelScore(b);
+    if (scoreA !== scoreB) return scoreB - scoreA;
+  }
   return (a.display_name || a.name).localeCompare(b.display_name || b.name);
 }
 
@@ -71,10 +87,9 @@ function modelCoversAoi(model: CarbonModelListItem, aoi?: AoiPayload): boolean {
     && west <= bounds.west && south <= bounds.south && east >= bounds.east && north >= bounds.north;
 }
 
-function automaticAnnualModel(models: CarbonModelListItem[], aoi?: AoiPayload): CarbonModelListItem | null {
-  const candidates = models.filter((item) => modelCoversAoi(item, aoi));
+function automaticAnnualModel(models: CarbonModelListItem[], aoi?: AoiPayload, year?: number): CarbonModelListItem | null {
+  const candidates = models.filter((item) => modelCoversAoi(item, aoi) && modelAllowsYear(item, year));
   const indonesiaModels = candidates.filter((item) => item.metadata_json?.method === "saved_reference_ensemble"
-    && item.metadata_json?.training_domain === "indonesia"
     && item.metadata_json?.gee_deployable);
   if (indonesiaModels.length) return [...indonesiaModels].sort(compareRecommendedModels)[0];
 
@@ -88,7 +103,17 @@ function automaticAnnualModel(models: CarbonModelListItem[], aoi?: AoiPayload): 
   return [...builtInRegionalModels].sort(compareRecommendedModels)[0] ?? null;
 }
 
+function modelAllowsYear(model: CarbonModelListItem, year?: number): boolean {
+  const contract = model.metadata_json?.inference_contract as { analysis_years?: number[] } | undefined;
+  return year == null || !contract?.analysis_years || contract.analysis_years.includes(year);
+}
+
 function preferredYear(dataset: CarbonReferenceDatasetOption, fallback: number): number {
+  if (!dataset.availableYears?.length && !dataset.yearRange?.length
+      && dataset.selectionYear == null && dataset.year == null) {
+    const offline = FALLBACK_CARBON_REFERENCE_DATASETS.find((item) => item.value === dataset.value);
+    return offline?.year != null ? Number(offline.year) : fallback;
+  }
   const years = carbonDatasetYearOptions(dataset);
   if (years.length) return years[0];
   const year = Number(dataset.year);
@@ -115,46 +140,39 @@ export async function buildBasicCarbonPlan(
     const dataset = datasets.find((item) => item.value === datasetKey);
     if (!dataset) throw new Error(`Referensi pelatihan ${key} belum tersedia pada backend.`);
     const referenceOnly = fallbackYear === 2010;
-    const model = referenceOnly ? null : automaticAnnualModel(models, aoi);
+    const model = referenceOnly ? null : automaticAnnualModel(models, aoi, fallbackYear);
     if (!referenceOnly && !model) throw new Error(`Model tahunan ${key} belum tersedia pada katalog backend.`);
     return { key, dataset, datasetYear: 2010, model, referenceOnly };
   });
 
-  if (needsNationalCarbonModel(aoi)) {
-    const agbModels = await listSimpleCarbonModels("SPAWN");
-    const primaryTargets = ([['agb', 'SPAWN', 2010, agbModels], ['bgb', 'ORNL_BGB', 2010, bgbModels], ['soc', 'SOILGRIDS_OCS_0_30CM', 2020, socModels]] as const).map(([key, datasetKey, datasetYear, models]) => {
-      const dataset = datasets.find((item) => item.value === datasetKey);
-      if (!dataset) throw new Error(`Sumber referensi ${datasetKey} belum tersedia untuk AOI besar.`);
-      if (fallbackYear === datasetYear) return { key, dataset, datasetYear, model: null, referenceOnly: true };
-      const model = automaticAnnualModel(models, aoi);
-      if (!model) throw new Error(`Model tahunan ${key.toUpperCase()} belum tersedia. Tahun ${fallbackYear} tetap memerlukan inferensi tahunan; referensi ${datasetYear} tidak akan disajikan sebagai estimasi tahun berjalan.`);
-      return { key, dataset, datasetYear, model, referenceOnly: false };
-    });
-    return [...primaryTargets, ...detritusTargets];
-  }
-
   const agbDatasets = datasets.filter((dataset) => dataset.targetPool === "aboveground_biomass_carbon");
-  const defaultAgb = agbDatasets.find((dataset) => dataset.value === DEFAULT_CARBON_REFERENCE_DATASET);
+  const defaultAgb = agbDatasets.find((dataset) => dataset.value === (needsNationalCarbonModel(aoi) ? "SPAWN" : DEFAULT_CARBON_REFERENCE_DATASET));
   const orderedAgbDatasets = [
     defaultAgb,
     ...agbDatasets.filter((dataset) => dataset !== defaultAgb)
       .sort((a, b) => (b.compatibleModelCount ?? 0) - (a.compatibleModelCount ?? 0)),
   ].filter((dataset): dataset is CarbonReferenceDatasetOption => Boolean(dataset));
 
+  // Inspect all AGB catalogs before choosing a fallback from the default one.
+  const agbCatalogs = await Promise.all(orderedAgbDatasets.map(async (dataset) => ({
+    dataset, models: dataset.value === DEFAULT_CARBON_REFERENCE_DATASET
+      ? defaultAgbModels : await listSimpleCarbonModels(dataset.value),
+  })));
   let agbTarget: BasicCarbonTarget | undefined;
-  for (const dataset of orderedAgbDatasets) {
-    const models = dataset.value === DEFAULT_CARBON_REFERENCE_DATASET
-      ? defaultAgbModels
-      : await listSimpleCarbonModels(dataset.value);
-    const model = automaticAnnualModel(models, aoi)
-      ?? [...models].filter((item) => modelCoversAoi(item, aoi)).sort(compareRecommendedModels)[0]
-      ?? null;
+  const fixed = agbCatalogs.flatMap(({ dataset, models }) => models
+    .filter((model) => model.metadata_json?.method === "saved_reference_ensemble"
+      && model.metadata_json.gee_deployable && modelCoversAoi(model, aoi) && modelAllowsYear(model, fallbackYear))
+    .map((model) => ({ dataset, model }))).sort((a, b) => compareRecommendedModels(a.model, b.model));
+  const choices = fixed.length ? [fixed[0]] : agbCatalogs.map(({ dataset, models }) => ({
+    dataset, model: automaticAnnualModel(models, aoi, fallbackYear),
+  }));
+  for (const { dataset, model } of choices) {
     if (model) {
       const modelYear = Number(model.metadata_json?.reference_year);
       agbTarget = {
         key: "agb",
         dataset,
-        datasetYear: Number.isInteger(modelYear) ? modelYear : preferredYear(dataset, fallbackYear),
+        datasetYear: Number.isInteger(modelYear) ? modelYear : preferredYear(dataset, dataset.value === "SPAWN" ? 2010 : fallbackYear),
         model,
         referenceOnly: false,
       };
@@ -164,6 +182,7 @@ export async function buildBasicCarbonPlan(
 
   const bgbDataset = datasets.find((dataset) => dataset.value === "ORNL_BGB");
   const bgbModel = [...bgbModels].filter((item) => modelCoversAoi(item, aoi))
+    .filter((item) => modelAllowsYear(item, fallbackYear))
     .filter((model) => model.metadata_json?.method !== "ipcc_root_to_shoot"
       && model.metadata_json?.method !== "soil_stock_integration")
     .sort(compareRecommendedModels)[0] ?? null;
@@ -172,7 +191,7 @@ export async function buildBasicCarbonPlan(
   // integration is a static SoilGrids reference and cannot produce an annual
   // estimate on its own.
   const annualSocModels = socModels.filter((model) => model.metadata_json?.method !== "soil_stock_integration"
-    && modelCoversAoi(model, aoi));
+    && modelCoversAoi(model, aoi) && modelAllowsYear(model, fallbackYear));
   const socModel = [...annualSocModels].sort(compareRecommendedModels)[0]
     ?? socModels.find((model) => model.name === "soc_stock_integration_0_30cm" && modelCoversAoi(model, aoi))
     ?? [...socModels].filter((model) => modelCoversAoi(model, aoi)).sort(compareRecommendedModels)[0]

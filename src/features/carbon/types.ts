@@ -277,6 +277,9 @@ export interface CarbonModelRunInfo {
   requested_analysis_year?: number | string;
   analysis_year_partial?: boolean;
   analysis_year_mode?: "annual_covariate_inference" | "static_reference";
+  temporal_extrapolation?: boolean;
+  temporal_validation_status?: "not_temporally_validated" | "reference_year_spatial_holdout_only" | string;
+  year_composite_status?: "partial_until_calendar_year_complete" | "reference_year_composite" | string;
   annual_summary_source?: "database" | "computed";
   annual_summary_persisted?: boolean;
   annual_summary_key?: string;

@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildBasicCarbonPlan, needsNationalCarbonModel, simpleCarbonSummaryScale } from "./basicCarbonPlan";
-import { listCarbonModels } from "@/features/carbon/api";
+import { listCarbonDatasets, listCarbonModels } from "@/features/carbon/api";
 
 vi.mock("@/features/carbon/api", () => ({
   listCarbonDatasets: vi.fn(async () => [
@@ -69,5 +69,43 @@ describe("simple carbon geographic coverage", () => {
   it("bounds annual raster statistics while retaining native resolution for small AOIs", () => {
     expect(simpleCarbonSummaryScale({ west:110.43, south:-7.08, east:110.45, north:-7.06 })).toBe(10);
     expect(simpleCarbonSummaryScale({ west:110, south:-7.5, east:110.8, north:-6.8 })).toBeGreaterThan(100);
+  });
+});
+
+const initialDatasets = vi.mocked(listCarbonDatasets).getMockImplementation()!;
+const initialModels = vi.mocked(listCarbonModels).getMockImplementation()!;
+beforeEach(() => {
+  vi.mocked(listCarbonDatasets).mockImplementation(initialDatasets);
+  vi.mocked(listCarbonModels).mockImplementation(initialModels);
+});
+
+describe("fixed AGB release selection across reference datasets", () => {
+  it("selects a compatible Java release before sparse GEDI AOI fitting", async () => {
+    vi.mocked(listCarbonDatasets).mockResolvedValue([
+      { value: "GEDI_L4A_MONTHLY", targetPool: "aboveground_biomass_carbon" },
+      { value: "CTREES_AGB_100M", targetPool: "aboveground_biomass_carbon" },
+      { value: "ORNL_BGB", targetPool: "belowground_biomass_carbon" },
+      { value: "SOILGRIDS_OCS_0_30CM", targetPool: "soil_organic_carbon" },
+      { value: "TROPICAL_LITTER_REFERENCE", targetPool: "litter_carbon" },
+      { value: "TROPICAL_DEADWOOD_REFERENCE", targetPool: "deadwood_carbon" },
+    ] as Awaited<ReturnType<typeof listCarbonDatasets>>);
+    vi.mocked(listCarbonModels).mockImplementation(async (dataset) => dataset === "CTREES_AGB_100M" ? [{
+      name: "reference_ctrees_java", metadata_json: {
+        method: "saved_reference_ensemble", gee_deployable: true, training_domain: "java",
+        training_bbox: [108, -8.3, 112, -6], reference_year: 2025,
+        inference_contract: { analysis_years: [2026] },
+      },
+    }] : [{ name: `pool_rf_${dataset}`, algorithm: "Random Forest", metadata_json: {
+      builtin: true, training_mode: "reference_raster", gee_deployable: true,
+    } }]);
+    const plan = await buildBasicCarbonPlan(2026, { west: 110.25, south: -7.15, east: 110.52, north: -6.9 });
+    expect(plan[0].model?.name).toBe("reference_ctrees_java");
+    expect(plan[0].datasetYear).toBe(2025);
+    expect(plan[0].referenceOnly).toBe(false);
+    // The same release may not serve an unapproved year or outside its bbox.
+    const otherYear = await buildBasicCarbonPlan(2024, { west: 110.25, south: -7.15, east: 110.52, north: -6.9 });
+    expect(otherYear[0].model?.name).toBe("pool_rf_GEDI_L4A_MONTHLY");
+    const otherArea = await buildBasicCarbonPlan(2026, { west: 120, south: -4, east: 120.1, north: -3.9 });
+    expect(otherArea[0].model?.name).toBe("pool_rf_GEDI_L4A_MONTHLY");
   });
 });

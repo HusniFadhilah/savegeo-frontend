@@ -101,6 +101,12 @@ export default function CarbonPoolsSummary({ results }: Props) {
                           {language === "id" ? "Data terbaru tahun berjalan" : "Latest data this year"}
                         </span>
                       )}
+                      {result.model_info?.temporal_extrapolation && (
+                        <span className="carbon-basic-pool-card__badge carbon-basic-pool-card__badge--current">
+                          <i className="bi bi-exclamation-triangle" aria-hidden="true" />
+                          {language === "id" ? "Eksploratif · transfer tahun belum divalidasi" : "Exploratory · year transfer unvalidated"}
+                        </span>
+                      )}
                       {result.model_info?.annual_summary_persisted && (
                         <span>
                           <i className="bi bi-database-check" aria-hidden="true" />
@@ -126,9 +132,13 @@ export default function CarbonPoolsSummary({ results }: Props) {
                     )}
                     {result.model_info?.analysis_year_mode === "annual_covariate_inference" && (
                       <small className="d-block text-muted mt-2">
-                        {language === "id"
-                          ? `Estimasi model memakai citra ${period}, dengan referensi kalibrasi ${referenceYear}. Akurasi perubahan tahunan belum divalidasi dengan pengukuran lapangan.`
-                          : `Model estimate using ${period} imagery and a ${referenceYear} calibration reference. Annual change accuracy has not been validated against field measurements.`}
+                        {result.model_info?.temporal_extrapolation
+                          ? (language === "id"
+                            ? `Estimasi eksploratif memakai citra ${period}, dengan model berkalibrasi pada referensi ${referenceYear}. Metrik yang ditampilkan hanya berlaku untuk holdout spasial tahun referensi; akurasi transfer ke ${period} belum divalidasi. Komposit tahun ini masih parsial.`
+                            : `Exploratory estimate using ${period} imagery with a model calibrated to the ${referenceYear} reference. Displayed metrics apply only to the reference-year spatial holdout; transfer accuracy for ${period} is unvalidated. This year's composite is still partial.`)
+                          : (language === "id"
+                            ? `Estimasi model memakai citra ${period}, dengan referensi kalibrasi ${referenceYear}. Akurasi perubahan tahunan belum divalidasi dengan pengukuran lapangan.`
+                            : `Model estimate using ${period} imagery and a ${referenceYear} calibration reference. Annual change accuracy has not been validated against field measurements.`)}
                       </small>
                     )}
                   </div>

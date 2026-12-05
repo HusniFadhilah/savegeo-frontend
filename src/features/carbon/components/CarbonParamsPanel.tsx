@@ -114,12 +114,15 @@ function compareModels(a: CarbonModelListItem, b: CarbonModelListItem): number {
   if (validationA && validationB) {
     const kindRank = validationKindPriority(validationA.kind) - validationKindPriority(validationB.kind);
     if (kindRank) return kindRank;
-    const r2A = validationA.r2 ?? Number.NEGATIVE_INFINITY;
-    const r2B = validationB.r2 ?? Number.NEGATIVE_INFINITY;
-    if (r2A !== r2B) return r2B - r2A;
-    const rmseA = validationA.rmse ?? Number.POSITIVE_INFINITY;
-    const rmseB = validationB.rmse ?? Number.POSITIVE_INFINITY;
-    if (rmseA !== rmseB) return rmseA - rmseB;
+    if (a.metadata_json?.evaluation_comparison_id
+        && a.metadata_json.evaluation_comparison_id === b.metadata_json?.evaluation_comparison_id) {
+      const r2A = validationA.r2 ?? Number.NEGATIVE_INFINITY;
+      const r2B = validationB.r2 ?? Number.NEGATIVE_INFINITY;
+      if (r2A !== r2B) return r2B - r2A;
+      const rmseA = validationA.rmse ?? Number.POSITIVE_INFINITY;
+      const rmseB = validationB.rmse ?? Number.POSITIVE_INFINITY;
+      if (rmseA !== rmseB) return rmseA - rmseB;
+    }
   }
   const geeRank = Number(Boolean(b.metadata_json?.gee_deployable)) - Number(Boolean(a.metadata_json?.gee_deployable));
   if (geeRank) return geeRank;
@@ -320,7 +323,8 @@ export default function CarbonParamsPanel({
         if (cancelled) return;
         const orderedModels = [...list].sort(compareModels);
         setModels(orderedModels);
-        const first = pickDefaultModel(orderedModels, params.referenceDataset);
+        const first = orderedModels.find((model) => model.name === params.modelName)
+          ?? pickDefaultModel(orderedModels, params.referenceDataset);
         if (first) {
           onModelSelect(first);
           // Changing the dataset must not silently turn off direct
